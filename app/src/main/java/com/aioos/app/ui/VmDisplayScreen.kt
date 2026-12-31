@@ -157,39 +157,35 @@ fun VmDisplayScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF1A1A1A))
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(onClick = onBackToSetup) {
-                    Text("Setup", fontSize = 11.sp)
-                }
-                Text(
-                    text = "${activeConfig.arch.name} | ${activeConfig.nic.name} | $vncStatus",
-                    color = Color(0xFFB0BEC5),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
-                )
+            OutlinedButton(onClick = onBackToSetup) {
+                Text("Home", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { VmSessionBus.setMuted(!isMuted) }) {
-                    Text(if (isMuted) "Unmute" else "Mute", fontSize = 11.sp)
-                }
-                OutlinedButton(onClick = { showToolbar = !showToolbar }) {
-                    Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp)
-                }
-                FilledTonalButton(
-                    onClick = onStopVm,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Text("Stop", fontSize = 11.sp)
-                }
+            Text(
+                text = "${activeConfig.arch.name} | ${activeConfig.nic.name} | $vncStatus",
+                color = Color(0xFFB0BEC5),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+            OutlinedButton(onClick = { VmSessionBus.setMuted(!isMuted) }) {
+                Text(if (isMuted) "Unmute" else "Mute", fontSize = 11.sp, maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(onClick = { showToolbar = !showToolbar }) {
+                Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp, maxLines = 1, softWrap = false)
+            }
+            FilledTonalButton(
+                onClick = onStopVm,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
         }
 

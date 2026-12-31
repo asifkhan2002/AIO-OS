@@ -43,6 +43,12 @@ android {
         compose = true
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     packaging {
         jniLibs {
             // Required on Android 10+ so QEMU binaries packaged as lib*.so

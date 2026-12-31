@@ -1,0 +1,393 @@
+package com.aioos.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aioos.app.R
+import com.aioos.app.service.VmForegroundService
+import com.aioos.app.service.VmSessionBus
+import com.aioos.app.vm.BootTarget
+import com.aioos.app.vm.DeviceSpecs
+import com.aioos.app.vm.QemuBinaryInspector
+import com.aioos.app.vm.QemuImgRunner
+import com.aioos.app.vm.VmLaunchConfig
+import com.aioos.app.vm.VmRepository
+import com.aioos.app.vm.VmSpec
+import com.aioos.app.vm.WindowsProfiles
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+fun HomeScreen(
+    onNewVm: () -> Unit,
+    onOpenDisplay: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var vms by remember { mutableStateOf(VmRepository.listAll(context)) }
+    val binaries = remember { QemuBinaryInspector.inspectAll(context) }
+    val kvmAvailable = remember { QemuBinaryInspector.isKvmAvailable() }
+    val hwInfo = remember { DeviceSpecs.inspect(context) }
+
+    val isRunning by VmSessionBus.isRunning.collectAsState()
+    val activeConfig by VmSessionBus.activeConfig.collectAsState()
+    val vncStatus by VmSessionBus.vncStatus.collectAsState()
+    val logs by VmSessionBus.logs.collectAsState()
+    val logListState = rememberLazyListState()
+
+    var snapshotVm by remember { mutableStateOf<VmSpec?>(null) }
+    var snapshotOutput by remember { mutableStateOf("") }
+    var snapshotName by remember { mutableStateOf("snap1") }
+    var deleteCandidate by remember { mutableStateOf<VmSpec?>(null) }
+
+    LaunchedEffect(logs.size) {
+        if (logs.isNotEmpty()) {
+            logListState.animateScrollToItem(logs.lastIndex)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                Text(
+                    text = "RAM: ${hwInfo.availableRamMb}/${hwInfo.totalRamMb} MB | Free: ${"%.1f".format(hwInfo.freeStorageGb)} GB",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(onClick = onNewVm) {
+                Text("+ New VM")
+            }
+        }
+
+        if (isRunning) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Running: ${activeConfig.vmName}", style = MaterialTheme.typography.titleSmall)
+                        Text("VNC: $vncStatus", fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = onOpenDisplay) { Text("Display", fontSize = 11.sp) }
+                        OutlinedButton(onClick = { VmForegroundService.powerDown(context) }) {
+                            Text("ACPI Off", fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { VmForegroundService.stop(context) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        ) { Text("Kill", fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
+
+        TabRow(selectedTabIndex = selectedTab) {
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("VMs (${vms.size})") })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Logs") })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("About & Licenses") })
+        }
+
+        when (selectedTab) {
+            0 -> {
+                if (vms.isEmpty()) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("No Virtual Machines yet", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Tap '+ New VM' to pick a Windows ISO (95 through 11), inspect it, create a qcow2 disk, and boot.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    VmForegroundService.start(context, VmLaunchConfig())
+                                    onOpenDisplay()
+                                },
+                                enabled = !isRunning
+                            ) {
+                                Text("Quick QEMU BIOS Boot Test (No Disk)")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(vms, key = { it.id }) { vm ->
+                            val profile = WindowsProfiles.byId(vm.profileId)
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(vm.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            profile.supportStatus.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        "${vm.arch.name} | ${vm.ramMb} MB RAM | ${vm.cpuCores} CPU | " +
+                                            "${vm.diskSizeGb} GB (${vm.diskInterface.label}) | ${vm.nic.name}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    vm.isoName?.let {
+                                        Text("ISO: $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        BootTarget.entries.forEach { target ->
+                                            FilterChip(
+                                                selected = vm.bootTarget == target,
+                                                onClick = {
+                                                    val updated = vm.copy(bootTarget = target)
+                                                    VmRepository.save(context, updated)
+                                                    vms = VmRepository.listAll(context)
+                                                },
+                                                label = { Text(target.label, fontSize = 10.sp) }
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
+                                                onOpenDisplay()
+                                            },
+                                            enabled = !isRunning,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Start")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                snapshotVm = vm
+                                                snapshotOutput = "Loading snapshots..."
+                                                scope.launch {
+                                                    snapshotOutput = QemuImgRunner.listSnapshots(
+                                                        context, File(vm.diskPath)
+                                                    ).output
+                                                }
+                                            },
+                                            enabled = !isRunning
+                                        ) {
+                                            Text("Snapshots", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { deleteCandidate = vm },
+                                            enabled = !isRunning
+                                        ) {
+                                            Text("Delete", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("QEMU / VNC Logs", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(
+                        onClick = { clipboard.setText(AnnotatedString(logs.joinToString("\n"))) },
+                        enabled = logs.isNotEmpty()
+                    ) {
+                        Text("Copy Logs", fontSize = 12.sp)
+                    }
+                }
+                LazyColumn(
+                    state = logListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF121212))
+                        .padding(8.dp)
+                ) {
+                    items(logs) { line ->
+                        Text(
+                            text = line,
+                            color = Color(0xFF80CBC4),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            2 -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("Engine & Acceleration", style = MaterialTheme.typography.titleSmall)
+                            Text("/dev/kvm: ${if (kvmAvailable) "Accessible" else "Unavailable (using TCG)"}")
+                            Spacer(modifier = Modifier.height(4.dp))
+                            binaries.forEach { b ->
+                                Text(
+                                    "${b.name}: ${if (b.exists && b.executable) "OK (${b.sizeBytes / 1024} KB)" else "MISSING"}",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("Legal & Licenses", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "AIO OS bundles QEMU (GPLv2) and SeaBIOS/VGABIOS firmware. " +
+                                    "No Windows OS files or product keys are bundled. Users bring their own Windows ISO and license.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Snapshot Manager Dialog
+    snapshotVm?.let { vm ->
+        AlertDialog(
+            onDismissRequest = { snapshotVm = null },
+            title = { Text("Snapshots: ${vm.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = snapshotName,
+                        onValueChange = { snapshotName = it.replace(" ", "_") },
+                        label = { Text("Snapshot Name") },
+                        singleLine = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            scope.launch {
+                                val res = QemuImgRunner.createSnapshot(context, File(vm.diskPath), snapshotName)
+                                val list = QemuImgRunner.listSnapshots(context, File(vm.diskPath))
+                                snapshotOutput = "${res.output}\n${list.output}"
+                            }
+                        }) { Text("Create") }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                val res = QemuImgRunner.applySnapshot(context, File(vm.diskPath), snapshotName)
+                                snapshotOutput = res.output
+                            }
+                        }) { Text("Restore") }
+                    }
+                    Text(snapshotOutput, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { snapshotVm = null }) { Text("Close") }
+            }
+        )
+    }
+
+    // Delete VM Dialog
+    deleteCandidate?.let { vm ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Delete ${vm.name}?") },
+            text = { Text("This permanently deletes the virtual disk (${vm.diskSizeGb} GB qcow2) and VM config.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        VmRepository.delete(context, vm.id)
+                        vms = VmRepository.listAll(context)
+                        deleteCandidate = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            }
+        )
+    }
+}

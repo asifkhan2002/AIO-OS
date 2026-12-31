@@ -53,7 +53,7 @@ jobs:
       - name: Accept Android SDK licenses
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
 
       - name: Build QEMU for arm64-v8a
         if: steps.cache-qemu.outputs.cache-hit != 'true' && !hashFiles('app/src/main/jniLibs/arm64-v8a/libqemu-system-i386.so')
