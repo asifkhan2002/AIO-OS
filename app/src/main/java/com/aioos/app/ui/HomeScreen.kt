@@ -251,20 +251,21 @@ fun HomeScreen(
                                         }
                                     }
 
+                                    Button(
+                                        onClick = {
+                                            VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
+                                            onOpenDisplay()
+                                        },
+                                        enabled = !isRunning,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(stringResource(R.string.start_vm))
+                                    }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Button(
-                                            onClick = {
-                                                VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
-                                                onOpenDisplay()
-                                            },
-                                            enabled = !isRunning,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(stringResource(R.string.start_vm))
-                                        }
                                         OutlinedButton(
                                             onClick = {
                                                 val nextCores = if (vm.cpuCores >= 4) 1 else vm.cpuCores + 1
@@ -272,9 +273,10 @@ fun HomeScreen(
                                                 VmRepository.save(context, updated)
                                                 vms = VmRepository.listAll(context)
                                             },
-                                            enabled = !isRunning
+                                            enabled = !isRunning,
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("CPU+", fontSize = 11.sp)
+                                            Text("CPU+", fontSize = 11.sp, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -283,9 +285,10 @@ fun HomeScreen(
                                                 VmRepository.save(context, updated)
                                                 vms = VmRepository.listAll(context)
                                             },
-                                            enabled = !isRunning
+                                            enabled = !isRunning,
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("RAM+", fontSize = 11.sp)
+                                            Text("RAM+", fontSize = 11.sp, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -297,15 +300,17 @@ fun HomeScreen(
                                                     ).output
                                                 }
                                             },
-                                            enabled = !isRunning
+                                            enabled = !isRunning,
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("Snap", fontSize = 11.sp)
+                                            Text("Snap", fontSize = 11.sp, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = { deleteCandidate = vm },
-                                            enabled = !isRunning
+                                            enabled = !isRunning,
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("Del", fontSize = 11.sp)
+                                            Text("Del", fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
                                 }
