@@ -163,6 +163,30 @@ if [[ ! -d "${SRC_DIR}/qemu-${QEMU_VER}" ]]; then
     tar -xf "${SRC_DIR}/qemu.tar.xz" -C "${SRC_DIR}"
 fi
 
+# Android Bionic lacks POSIX shm_open/shm_unlink; stub them in hostmem-shm.c
+if ! grep -q "AIO_OS_ANDROID_SHM_STUB" "${SRC_DIR}/qemu-${QEMU_VER}/backends/hostmem-shm.c"; then
+    python3 - "${SRC_DIR}/qemu-${QEMU_VER}/backends/hostmem-shm.c" <<'PY'
+import sys
+p = sys.argv[1]
+with open(p, "r") as f:
+    s = f.read()
+stub = """/* AIO_OS_ANDROID_SHM_STUB */
+#ifdef __ANDROID__
+#include <errno.h>
+#include <sys/types.h>
+static inline int shm_open(const char *name, int oflag, mode_t mode) {
+    (void)name; (void)oflag; (void)mode; errno = ENOSYS; return -1;
+}
+static inline int shm_unlink(const char *name) {
+    (void)name; errno = ENOSYS; return -1;
+}
+#endif
+"""
+with open(p, "w") as f:
+    f.write(stub + s)
+PY
+fi
+
 mkdir -p "${WORK_DIR}/bin"
 ln -sf "${CC}"     "${WORK_DIR}/bin/${TARGET_TRIPLE}-gcc"
 ln -sf "${CXX}"    "${WORK_DIR}/bin/${TARGET_TRIPLE}-g++"
