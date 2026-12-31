@@ -3,7 +3,7 @@ name: Build AIO OS Phase 1 APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, phase1, 'phase*' ]
 
 jobs:
   build:
