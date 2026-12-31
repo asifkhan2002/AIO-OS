@@ -40,8 +40,8 @@ export LD="${TOOLCHAIN}/bin/ld.lld"
 export PKG_CONFIG="pkg-config"
 export PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PREFIX}/share/pkgconfig"
 export PKG_CONFIG_LIBDIR="${PKG_CONFIG_PATH}"
-export CFLAGS="-O2 -fPIC -D__ANDROID_API__=${ANDROID_API} -I${PREFIX}/include"
-export CXXFLAGS="${CFLAGS}"
+export CFLAGS="-O2 -fPIC -D__ANDROID_API__=${ANDROID_API} -I${PREFIX}/include -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
+export CXXFLAGS="-O2 -fPIC -D__ANDROID_API__=${ANDROID_API} -I${PREFIX}/include"
 export LDFLAGS="-L${PREFIX}/lib -Wl,-z,max-page-size=16384"
 
 NPROC="$(nproc 2>/dev/null || echo 4)"
@@ -75,7 +75,7 @@ strip = '${STRIP}'
 pkg-config = 'pkg-config'
 
 [built-in options]
-c_args = ['-O2', '-fPIC', '-D__ANDROID_API__=${ANDROID_API}', '-I${PREFIX}/include']
+c_args = ['-O2', '-fPIC', '-D__ANDROID_API__=${ANDROID_API}', '-I${PREFIX}/include', '-Wno-error=incompatible-pointer-types', '-Wno-error=int-conversion']
 cpp_args = ['-O2', '-fPIC', '-D__ANDROID_API__=${ANDROID_API}', '-I${PREFIX}/include']
 c_link_args = ['-L${PREFIX}/lib', '-Wl,-z,max-page-size=16384']
 cpp_link_args = ['-L${PREFIX}/lib', '-Wl,-z,max-page-size=16384']

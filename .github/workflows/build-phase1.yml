@@ -55,11 +55,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          BODY=$(tail -n 60 /tmp/qemu-build.log 2>/dev/null || echo "No log")
+          BODY=$(tail -n 50 /tmp/qemu-build.log 2>/dev/null || echo "No log")
+          MESON_LOG=$(tail -n 40 .qemu-build/build-glib/meson-logs/meson-log.txt 2>/dev/null || true)
           gh issue create -R "${{ github.repository }}" \
             --title "CI Build Failure (Run ${{ github.run_id }})" \
             --body "\`\`\`text
           ${BODY}
+          --- meson-log ---
+          ${MESON_LOG}
           \`\`\`" || true
 
       - name: Build Debug APK
