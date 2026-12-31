@@ -1,5 +1,10 @@
 package com.aioos.app.vm
 
+enum class OsFamily(val label: String) {
+    WINDOWS("Windows"),
+    LINUX("Linux")
+}
+
 enum class SupportStatus(val label: String) {
     TESTED("Tested"),
     EXPERIMENTAL("Experimental"),
@@ -20,6 +25,7 @@ enum class DiskInterface(val label: String) {
 data class WindowsOsProfile(
     val id: String,
     val displayName: String,
+    val family: OsFamily = OsFamily.WINDOWS,
     val arch: QemuArch,
     val machineType: String,
     val cpuModel: String,
@@ -38,9 +44,11 @@ data class WindowsOsProfile(
 
 object WindowsProfiles {
     val all: List<WindowsOsProfile> = listOf(
+        // --- Windows Profiles ---
         WindowsOsProfile(
             id = "win95",
             displayName = "Windows 95",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.I386,
             machineType = "pc",
             cpuModel = "pentium",
@@ -57,6 +65,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win98",
             displayName = "Windows 98",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.I386,
             machineType = "pc",
             cpuModel = "pentium2",
@@ -72,6 +81,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "winxp",
             displayName = "Windows XP",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.I386,
             machineType = "pc",
             cpuModel = "pentium3",
@@ -87,6 +97,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "winvista",
             displayName = "Windows Vista",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "pc",
             cpuModel = "qemu64",
@@ -102,6 +113,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win7",
             displayName = "Windows 7",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "pc",
             cpuModel = "qemu64",
@@ -117,6 +129,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win8",
             displayName = "Windows 8",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "q35",
             cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
@@ -132,6 +145,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win81",
             displayName = "Windows 8.1",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "q35",
             cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
@@ -147,6 +161,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win10",
             displayName = "Windows 10",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "q35",
             cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
@@ -162,6 +177,7 @@ object WindowsProfiles {
         WindowsOsProfile(
             id = "win11",
             displayName = "Windows 11",
+            family = OsFamily.WINDOWS,
             arch = QemuArch.X86_64,
             machineType = "q35",
             cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
@@ -174,8 +190,170 @@ object WindowsProfiles {
             vgaDevice = "std",
             firmware = FirmwareType.UEFI,
             requiresTpm = true
+        ),
+
+        // --- Linux Profiles (VirtIO disk & NIC for fast TCG I/O) ---
+        WindowsOsProfile(
+            id = "ubuntu",
+            displayName = "Ubuntu",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "linuxmint",
+            displayName = "Linux Mint",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "debian",
+            displayName = "Debian",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 1024,
+            minRamMb = 512,
+            defaultDiskGb = 20,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "fedora",
+            displayName = "Fedora",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "redhat",
+            displayName = "Red Hat (RHEL)",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.NONE,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "centos",
+            displayName = "CentOS",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.NONE,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "kalilinux",
+            displayName = "Kali Linux",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 32,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "archlinux",
+            displayName = "Arch Linux",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 1024,
+            minRamMb = 512,
+            defaultDiskGb = 20,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "opensuse",
+            displayName = "openSUSE",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
+        ),
+        WindowsOsProfile(
+            id = "zorinos",
+            displayName = "Zorin OS",
+            family = OsFamily.LINUX,
+            arch = QemuArch.X86_64,
+            machineType = "q35",
+            cpuModel = "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt",
+            defaultRamMb = 2048,
+            minRamMb = 1024,
+            defaultDiskGb = 25,
+            diskInterface = DiskInterface.VIRTIO,
+            nic = NicModel.VIRTIO_NET,
+            audio = AudioDevice.AC97,
+            vgaDevice = "std",
+            firmware = FirmwareType.BIOS
         )
     )
 
-    fun byId(id: String): WindowsOsProfile = all.find { it.id == id } ?: all[1] // win98 fallback
+    fun byId(id: String): WindowsOsProfile = all.find { it.id == id } ?: all[1]
 }

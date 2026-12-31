@@ -15,8 +15,8 @@
     <string name="lang_en">English</string>
     <string name="lang_hi">हिन्दी (Hindi)</string>
     <string name="no_vms_title">अभी कोई वर्चुअल मशीन नहीं है</string>
-    <string name="no_vms_desc">Windows ISO (95 से 11) चुनने, जांचने, qcow2 डिस्क बनाने और बूट करने के लिए \'+ नया VM\' दबाएं।</string>
+    <string name="no_vms_desc">Windows (95–11) या Linux (Ubuntu, Mint, Debian, Fedora, RHEL, CentOS, Kali, Arch, openSUSE, Zorin) ISO चुनने, जांचने, qcow2 डिस्क बनाने और बूट करने के लिए \'+ नया VM\' दबाएं।</string>
     <string name="quick_boot_test">त्वरित QEMU BIOS बूट परीक्षण (बिना डिस्क)</string>
     <string name="legal_title">कानूनी जानकारी और लाइसेंस</string>
-    <string name="legal_body">AIO OS में QEMU (GPLv2) और SeaBIOS/VGABIOS/EDK2 फ़र्मवेयर शामिल हैं। कोई भी Windows फ़ाइल, ISO या उत्पाद कुंजी शामिल नहीं है। उपयोगकर्ता अपना स्वयं का Windows ISO और लाइसेंस उपयोग करते हैं।</string>
+    <string name="legal_body">AIO OS में QEMU (GPLv2) और SeaBIOS/VGABIOS/EDK2 फ़र्मवेयर शामिल हैं। कोई भी OS फ़ाइल, ISO या उत्पाद कुंजी शामिल नहीं है। उपयोगकर्ता अपना स्वयं का Windows या Linux ISO उपयोग करते हैं।</string>
 </resources>

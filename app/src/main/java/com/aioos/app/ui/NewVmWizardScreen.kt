@@ -48,6 +48,7 @@ import com.aioos.app.vm.IsoCheckReport
 import com.aioos.app.vm.IsoInspector
 import com.aioos.app.vm.IssueSeverity
 import com.aioos.app.vm.NicModel
+import com.aioos.app.vm.OsFamily
 import com.aioos.app.vm.QemuArch
 import com.aioos.app.vm.QemuImgRunner
 import com.aioos.app.vm.VmRepository
@@ -162,14 +163,36 @@ fun NewVmWizardScreen(
 
         when (step) {
             1 -> {
-                Text("1. Select Windows OS Profile", style = MaterialTheme.typography.titleMedium)
+                var selectedFamily by remember { mutableStateOf<OsFamily?>(null) }
+                Text("1. Select OS Profile (Windows & Linux)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Device: ${hwInfo.totalRamMb} MB RAM (${hwInfo.availableRamMb} MB free), " +
                         "${"%.1f".format(hwInfo.freeStorageGb)} GB free storage, ${hwInfo.cpuCores} cores",
                     style = MaterialTheme.typography.bodySmall
                 )
 
-                WindowsProfiles.all.forEach { profile ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedFamily == null,
+                        onClick = { selectedFamily = null },
+                        label = { Text("All (${WindowsProfiles.all.size})", fontSize = 12.sp) }
+                    )
+                    OsFamily.entries.forEach { fam ->
+                        val count = WindowsProfiles.all.count { it.family == fam }
+                        FilterChip(
+                            selected = selectedFamily == fam,
+                            onClick = { selectedFamily = fam },
+                            label = { Text("${fam.label} ($count)", fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                val filteredProfiles = remember(selectedFamily) {
+                    if (selectedFamily == null) WindowsProfiles.all
+                    else WindowsProfiles.all.filter { it.family == selectedFamily }
+                }
+
+                filteredProfiles.forEach { profile ->
                     val isSelected = selectedProfile.id == profile.id
                     Card(
                         onClick = { applyProfile(profile) },

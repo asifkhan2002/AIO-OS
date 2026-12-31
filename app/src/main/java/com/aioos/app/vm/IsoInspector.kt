@@ -239,20 +239,37 @@ object IsoInspector {
                     }
                 }
 
-                // If UDF is present and ISO9660 had no Windows directories (pure UDF Win7-11 ISO),
+                // Linux Live / Installer ISO directories
+                var diskInfoText = ""
+                if (rootNames.contains(".DISK")) {
+                    val dotDisk = isoEntries[".DISK"]!!
+                    val infoEntry = readIsoDirectory(ch, dotDisk.lba, dotDisk.size, actualSize, false)
+                        .find { it.name.equals("INFO", ignoreCase = true) }
+                    if (infoEntry != null && infoEntry.size in 1..2048) {
+                        diskInfoText = readMagic(ch, infoEntry.lba * SECTOR_SIZE, infoEntry.size.toInt()).trim()
+                        if (diskInfoText.isNotEmpty()) foundFiles.add(".disk/info: $diskInfoText")
+                    }
+                }
+                for (linuxDir in listOf("CASPER", "LIVE", "ISOLINUX", "IMAGES", "ARCH")) {
+                    if (rootNames.contains(linuxDir)) {
+                        foundFiles.add("$linuxDir/")
+                    }
+                }
+
+                // If UDF is present and ISO9660 had no Windows/Linux directories (pure UDF Win7-11 ISO),
                 // scan UDF root directory as well.
                 if (hasUdf && foundFiles.isEmpty()) {
                     val udfRootNames = readUdfRootNames(ch, actualSize)
                     udfRootNames.forEach { name ->
                         val u = name.uppercase()
-                        if (u in setOf("SOURCES", "BOOT", "EFI", "SUPPORT", "UPGRADE", "SETUP.EXE")) {
+                        if (u in setOf("SOURCES", "BOOT", "EFI", "SUPPORT", "UPGRADE", "SETUP.EXE", "CASPER", "LIVE", "IMAGES")) {
                             foundFiles.add("UDF:$u")
                         }
                     }
                 }
 
                 // Infer OS profile & architecture from real contents
-                val (suggestedProfile, suggestedArch) = inferProfile(foundFiles, volumeId)
+                val (suggestedProfile, suggestedArch) = inferProfile(foundFiles, volumeId, diskInfoText)
 
                 if (!hasElTorito) {
                     val isWin95 = suggestedProfile == "win95"
@@ -268,7 +285,7 @@ object IsoInspector {
                             howToFix = if (isWin95) {
                                 "Attach a Windows 95/DOS boot floppy (.img/.ima) in the wizard."
                             } else {
-                                "Use an official bootable Windows ISO image."
+                                "Use an official bootable Windows or Linux ISO image."
                             }
                         )
                     )
@@ -277,10 +294,10 @@ object IsoInspector {
                 if (foundFiles.isEmpty() && (hasIso9660 || hasUdf)) {
                     issues.add(
                         IsoIssue(
-                            title = "No recognizable Windows setup files found",
+                            title = "No recognizable Windows or Linux setup files found",
                             severity = IssueSeverity.WARNING,
-                            whyItMatters = "Did not find SOURCES/INSTALL.WIM(.ESD), I386, WIN98, or WIN95 directories.",
-                            howToFix = "Verify this is a Windows installer ISO, or manually select the OS profile below."
+                            whyItMatters = "Did not find Windows (SOURCES/INSTALL.WIM, I386, WIN98) or Linux (casper, live, isolinux, images, arch) directories.",
+                            howToFix = "Verify this is a bootable OS installer ISO, or manually select the OS profile below."
                         )
                     )
                 }
@@ -332,20 +349,24 @@ object IsoInspector {
         }
     }
 
-    private fun inferProfile(files: List<String>, volumeId: String): Pair<String?, QemuArch?> {
+    private fun inferProfile(files: List<String>, volumeId: String, diskInfoText: String): Pair<String?, QemuArch?> {
         val joined = files.joinToString("|").uppercase()
         val vol = volumeId.uppercase()
+        val info = diskInfoText.uppercase()
+        val combined = "$vol|$info"
+        val arch = if (joined.contains("BOOTAA64.EFI") || combined.contains("ARM64") || combined.contains("AARCH64")) {
+            QemuArch.AARCH64
+        } else {
+            QemuArch.X86_64
+        }
+
         return when {
             joined.contains("WIN95") -> Pair("win95", QemuArch.I386)
             joined.contains("WIN98") -> Pair("win98", QemuArch.I386)
             joined.contains("I386/TXTSETUP.SIF") && !joined.contains("SOURCES/") -> Pair("winxp", QemuArch.I386)
-            joined.contains("EFI/BOOT/BOOTAA64.EFI") -> Pair("win11", QemuArch.AARCH64)
+            joined.contains("EFI/BOOT/BOOTAA64.EFI") && (joined.contains("SOURCES/") || joined.contains("UDF:SOURCES")) ->
+                Pair("win11", QemuArch.AARCH64)
             joined.contains("SOURCES/") || joined.contains("UDF:SOURCES") -> {
-                val arch = if (joined.contains("BOOTX64.EFI") || vol.contains("X64") || vol.contains("CCCOMA")) {
-                    QemuArch.X86_64
-                } else {
-                    QemuArch.X86_64
-                }
                 val id = when {
                     vol.contains("WIN11") || vol.contains("226") || vol.contains("261") -> "win11"
                     vol.contains("WIN10") || vol.contains("190") || vol.contains("CCCOMA") -> "win10"
@@ -354,8 +375,21 @@ object IsoInspector {
                     vol.contains("VISTA") -> "winvista"
                     else -> "win10"
                 }
-                Pair(id, arch)
+                Pair(id, QemuArch.X86_64)
             }
+            combined.contains("ZORIN") -> Pair("zorinos", arch)
+            combined.contains("MINT") -> Pair("linuxmint", arch)
+            combined.contains("UBUNTU") -> Pair("ubuntu", arch)
+            combined.contains("KALI") -> Pair("kalilinux", arch)
+            combined.contains("DEBIAN") -> Pair("debian", arch)
+            combined.contains("FEDORA") -> Pair("fedora", arch)
+            combined.contains("RHEL") || combined.contains("RED HAT") -> Pair("redhat", arch)
+            combined.contains("CENTOS") -> Pair("centos", arch)
+            combined.contains("ARCH") || joined.contains("ARCH/") -> Pair("archlinux", arch)
+            combined.contains("OPENSUSE") || combined.contains("SUSE") -> Pair("opensuse", arch)
+            joined.contains("CASPER/") -> Pair("ubuntu", arch)
+            joined.contains("LIVE/") -> Pair("debian", arch)
+            joined.contains("ISOLINUX/") || joined.contains("IMAGES/") -> Pair("fedora", arch)
             else -> Pair(null, null)
         }
     }

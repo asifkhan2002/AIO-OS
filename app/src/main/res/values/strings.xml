@@ -15,8 +15,8 @@
     <string name="lang_en">English</string>
     <string name="lang_hi">हिन्दी (Hindi)</string>
     <string name="no_vms_title">No Virtual Machines yet</string>
-    <string name="no_vms_desc">Tap \'+ New VM\' to pick a Windows ISO (95 through 11), inspect it, create a qcow2 disk, and boot.</string>
+    <string name="no_vms_desc">Tap \'+ New VM\' to pick a Windows (95–11) or Linux (Ubuntu, Mint, Debian, Fedora, RHEL, CentOS, Kali, Arch, openSUSE, Zorin) ISO, inspect it, create a qcow2 disk, and boot.</string>
     <string name="quick_boot_test">Quick QEMU BIOS Boot Test (No Disk)</string>
     <string name="legal_title">Legal &amp; Licenses</string>
-    <string name="legal_body">AIO OS bundles QEMU (GPLv2) and SeaBIOS/VGABIOS/EDK2 firmware. No Windows OS files, ISOs, or product keys are bundled. Users bring their own Windows ISO and license. No Microsoft logos or activation bypasses are included.</string>
+    <string name="legal_body">AIO OS bundles QEMU (GPLv2) and SeaBIOS/VGABIOS/EDK2 firmware. No OS files, ISOs, or product keys are bundled. Users bring their own Windows or Linux ISO and licenses.</string>
 </resources>
