@@ -1,0 +1,73 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer metallic gold hexagon frame -->
+    <path
+        android:pathData="M54,22 L81,37.5 L81,70.5 L54,86 L27,70.5 L27,37.5 Z"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="27"
+                android:startY="22"
+                android:endX="81"
+                android:endY="86"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFE8A3" />
+                <item android:offset="0.5" android:color="#FFD4AF37" />
+                <item android:offset="1" android:color="#FF9A7320" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Virtualization layers (cyan/ice-blue stacked planes inside) -->
+    <path
+        android:pathData="M54,32 L71,41.8 L54,51.6 L37,41.8 Z"
+        android:fillAlpha="0.9">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="37"
+                android:startY="32"
+                android:endX="71"
+                android:endY="51.6"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF7DD3FC" />
+                <item android:offset="1" android:color="#FF0284C7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left isometric facet -->
+    <path
+        android:pathData="M37,45 L52.5,54 L52.5,73 L37,64 Z"
+        android:fillColor="#FF1E3A5F"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF38BDF8" />
+
+    <!-- Right isometric facet (gold accent) -->
+    <path
+        android:pathData="M71,45 L55.5,54 L55.5,73 L71,64 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFF5D076">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="55.5"
+                android:startY="45"
+                android:endX="71"
+                android:endY="73"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFF5D076" />
+                <item android:offset="1" android:color="#FFB78628" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center core spark -->
+    <path
+        android:pathData="M54,50 L58,54 L54,58 L50,54 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
