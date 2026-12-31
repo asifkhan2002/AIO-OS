@@ -1,0 +1,60 @@
+name: Build AIO OS Phase 1 APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld meson ninja-build pkg-config \
+            python3 bison flex libglib2.0-dev curl xz-utils unzip
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build QEMU for arm64-v8a
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          chmod +x scripts/build_qemu_android.sh
+          ./scripts/build_qemu_android.sh
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Verify QEMU binaries inside APK
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "libqemu|qemu-bios"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aio-os-phase1-debug
+          path: app/build/outputs/apk/debug/app-debug.apk

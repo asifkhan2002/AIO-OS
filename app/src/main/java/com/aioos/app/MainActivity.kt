@@ -1,0 +1,198 @@
+package com.aioos.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aioos.app.service.VmForegroundService
+import com.aioos.app.service.VmSessionBus
+import com.aioos.app.vm.QemuArch
+import com.aioos.app.vm.QemuBinaryInspector
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    Phase1Screen()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Phase1Screen() {
+    val context = LocalContext.current
+    val binaries = remember { QemuBinaryInspector.inspectAll(context) }
+    val kvmAvailable = remember { QemuBinaryInspector.isKvmAvailable() }
+    var selectedArch by remember { mutableStateOf(QemuArch.I386) }
+
+    val isRunning by VmSessionBus.isRunning.collectAsState()
+    val vncStatus by VmSessionBus.vncStatus.collectAsState()
+    val framebuffer by VmSessionBus.framebuffer.collectAsState()
+    val logs by VmSessionBus.logs.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium
+        )
+        Text(
+            text = stringResource(R.string.phase1_subtitle),
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "nativeLibraryDir & Acceleration",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "/dev/kvm: ${if (kvmAvailable) "Accessible" else "Unavailable (using TCG)"}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                binaries.forEach { b ->
+                    val state = when {
+                        !b.exists -> "MISSING"
+                        !b.executable -> "NOT EXECUTABLE"
+                        else -> "OK (${b.sizeBytes / 1024} KB)"
+                    }
+                    Text(
+                        text = "${b.name}: $state",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QemuArch.entries.forEach { arch ->
+                FilterChip(
+                    selected = selectedArch == arch,
+                    onClick = { if (!isRunning) selectedArch = arch },
+                    label = { Text(arch.name, fontSize = 12.sp) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = { VmForegroundService.start(context, selectedArch) },
+                enabled = !isRunning,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.start_vm))
+            }
+            Button(
+                onClick = { VmForegroundService.stop(context) },
+                enabled = isRunning,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.stop_vm))
+            }
+        }
+
+        // Real VNC Framebuffer Display (no placeholder animation)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = framebuffer
+            if (bmp != null) {
+                val img = remember(bmp) { bmp.asImageBitmap() }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawImage(
+                        image = img,
+                        dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                    )
+                }
+            } else {
+                Text(
+                    text = "VNC: $vncStatus",
+                    color = Color.LightGray,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Text(
+            text = "QEMU / VNC Logs",
+            style = MaterialTheme.typography.titleSmall
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(Color(0xFF121212))
+                .padding(8.dp)
+        ) {
+            items(logs) { line ->
+                Text(
+                    text = line,
+                    color = Color(0xFF80CBC4),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
