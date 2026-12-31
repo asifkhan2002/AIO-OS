@@ -197,6 +197,12 @@ pushd "${WORK_DIR}/build-qemu" >/dev/null
     --disable-docs \
     --disable-guest-agent \
     --disable-capstone \
+    --disable-vhost-user \
+    --disable-vhost-kernel \
+    --disable-vhost-net \
+    --disable-vhost-vdpa \
+    --disable-libvduse \
+    --disable-dbus-display \
     --extra-cflags="${CFLAGS}" \
     --extra-ldflags="${LDFLAGS} -static-libstdc++"
 
