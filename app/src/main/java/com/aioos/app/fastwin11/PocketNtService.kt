@@ -58,6 +58,10 @@ object PocketNtBus {
     fun sendKey(vk: Int, down: Boolean) {
         activeClient?.sendLine(inputScope, "k $vk ${if (down) 1 else 0}")
     }
+
+    fun sendResize(w: Int, h: Int, dpi: Int) {
+        activeClient?.sendLine(inputScope, "z $w $h $dpi")
+    }
 }
 
 class PocketNtService : Service() {
@@ -132,29 +136,69 @@ class PocketNtService : Service() {
                 val socketName = "aio_pnt_${UUID.randomUUID().toString().take(8)}"
                 val root = PocketNtEngine.rootfsDir(this@PocketNtService)
                 val logFile = File(cacheDir, "pocketnt.log")
-                val phoneDir = Environment.getExternalStorageDirectory().absolutePath
+                runCatching { if (logFile.exists()) logFile.writeText("") }
 
-                val cmd = listOf(
-                    bin.absolutePath,
-                    "--root", root.absolutePath,
-                    "--drive", "D=$phoneDir=Phone",
-                    "--log", logFile.absolutePath,
-                    "-v",
-                    "--no-console",
-                    "--session", socketName
-                )
+                val hasStorage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Environment.isExternalStorageManager()
+                } else {
+                    checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                }
+
+                val cmd = buildList {
+                    add(bin.absolutePath)
+                    add("--root"); add(root.absolutePath)
+                    if (hasStorage) {
+                        val phoneDir = Environment.getExternalStorageDirectory().absolutePath
+                        add("--drive"); add("D=$phoneDir=Phone")
+                    }
+                    add("--log"); add(logFile.absolutePath)
+                    add("-v")
+                    add("--no-console")
+                    add("--session"); add(socketName)
+                }
                 val pb = ProcessBuilder(cmd)
                     .directory(filesDir)
                     .redirectErrorStream(true)
+                pb.environment()["LD_LIBRARY_PATH"] = applicationInfo.nativeLibraryDir
                 pb.environment()["TMPDIR"] = cacheDir.absolutePath
                 pb.environment()["POCKETNT_SCREEN_SIZE"] = "${w}x${h}"
                 pb.environment()["POCKETNT_PRIVATE_GROUP"] = "1"
                 pb.environment()["POCKETNT_DPI"] = dpi.toString()
+                pb.environment()["POCKETNT_HZ"] = "60"
+                pb.environment()["POCKETNT_LOG_LIMIT"] = "2000000"
                 pb.environment()["POCKETNT_LOGTIME"] = "1"
 
-                PocketNtBus.appendLog("Starting Fast Win11: ${cmd.joinToString(" ")}")
+                PocketNtBus.appendLog("Starting Fast Win11 (${w}x${h}, ${dpi}dpi, storage=$hasStorage)")
                 val proc = pb.start()
                 process = proc
+
+                val logTailJob = launch {
+                    var offset = 0L
+                    while (true) {
+                        if (logFile.exists()) {
+                            val len = logFile.length()
+                            if (len > offset) {
+                                runCatching {
+                                    java.io.RandomAccessFile(logFile, "r").use { raf ->
+                                        raf.seek(offset)
+                                        val toRead = (len - offset).toInt().coerceAtMost(65536)
+                                        val bytes = ByteArray(toRead)
+                                        val read = raf.read(bytes)
+                                        if (read > 0) {
+                                            offset += read
+                                            String(bytes, 0, read, Charsets.UTF_8)
+                                                .lines()
+                                                .filter { it.isNotBlank() }
+                                                .forEach { PocketNtBus.appendLog("[log] $it") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
 
                 val linkJob = launch {
                     client.connectAndStream(socketName, w, h, dpi) { msg ->
@@ -168,6 +212,8 @@ class PocketNtService : Service() {
 
                 val code = proc.waitFor()
                 PocketNtBus.appendLog("PocketNT exited with code $code")
+                kotlinx.coroutines.delay(600)
+                logTailJob.cancel()
                 linkJob.cancel()
             } catch (t: Throwable) {
                 PocketNtBus.appendLog("Error: ${t.javaClass.simpleName}: ${t.message}")

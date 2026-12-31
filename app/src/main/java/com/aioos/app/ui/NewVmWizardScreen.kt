@@ -78,6 +78,7 @@ fun NewVmWizardScreen(
     var diskInterface by remember { mutableStateOf(selectedProfile.diskInterface) }
     var selectedNic by remember { mutableStateOf(selectedProfile.nic) }
     var selectedAudio by remember { mutableStateOf(selectedProfile.audio) }
+    var selectedResolution by remember { mutableStateOf(com.aioos.app.vm.DisplayResolution.AUTO) }
 
     var isoUri by remember { mutableStateOf<Uri?>(null) }
     var floppyUri by remember { mutableStateOf<Uri?>(null) }
@@ -512,6 +513,20 @@ fun NewVmWizardScreen(
                     }
                 }
 
+                Text("Display Resolution", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.aioos.app.vm.DisplayResolution.entries.forEach { res ->
+                        FilterChip(
+                            selected = selectedResolution == res,
+                            onClick = { selectedResolution = res },
+                            label = { Text(res.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 createError?.let { err ->
                     Text("Error: $err", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
@@ -566,7 +581,8 @@ fun NewVmWizardScreen(
                                     floppyUri = floppyUri?.toString(),
                                     bootTarget = BootTarget.INSTALLER_ISO,
                                     diskPath = diskFile.absolutePath,
-                                    createdAtMs = System.currentTimeMillis()
+                                    createdAtMs = System.currentTimeMillis(),
+                                    resolution = selectedResolution
                                 )
                                 VmRepository.save(context, spec)
                                 isCreating = false

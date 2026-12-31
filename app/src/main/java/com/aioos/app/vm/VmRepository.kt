@@ -30,7 +30,8 @@ data class VmSpec(
     val floppyUri: String?,
     val bootTarget: BootTarget,
     val diskPath: String,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    val resolution: DisplayResolution = DisplayResolution.AUTO
 )
 
 object VmRepository {
@@ -84,6 +85,7 @@ object VmRepository {
         put("bootTarget", s.bootTarget.name)
         put("diskPath", s.diskPath)
         put("createdAtMs", s.createdAtMs)
+        put("resolution", s.resolution.name)
     }
 
     private fun fromJson(j: JSONObject): VmSpec = VmSpec(
@@ -106,6 +108,7 @@ object VmRepository {
         floppyUri = j.optString("floppyUri").ifEmpty { null },
         bootTarget = runCatching { BootTarget.valueOf(j.optString("bootTarget", "INSTALLER_ISO")) }.getOrDefault(BootTarget.INSTALLER_ISO),
         diskPath = j.getString("diskPath"),
-        createdAtMs = j.optLong("createdAtMs", 0L)
+        createdAtMs = j.optLong("createdAtMs", 0L),
+        resolution = runCatching { DisplayResolution.valueOf(j.optString("resolution", "AUTO")) }.getOrDefault(DisplayResolution.AUTO)
     )
 }

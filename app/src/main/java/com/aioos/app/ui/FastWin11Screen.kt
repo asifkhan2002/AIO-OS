@@ -32,18 +32,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -53,12 +57,15 @@ import com.aioos.app.fastwin11.EsdEdition
 import com.aioos.app.fastwin11.PocketNtBus
 import com.aioos.app.fastwin11.PocketNtEngine
 import com.aioos.app.fastwin11.PocketNtService
+import com.aioos.app.vm.DisplayResolution
+import com.aioos.app.vm.DisplayScaleMode
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
 fun FastWin11Screen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     val isRunning by PocketNtBus.isRunning.collectAsState()
@@ -69,6 +76,10 @@ fun FastWin11Screen(onBack: () -> Unit) {
     var hasBinaries by remember { mutableStateOf(PocketNtEngine.hasBinaries(context)) }
     val is4k = remember { PocketNtEngine.is4kPageSize() }
     var isInstalled by remember { mutableStateOf(PocketNtEngine.isInstalled(context)) }
+
+    var selectedResolution by remember { mutableStateOf(DisplayResolution.RES_1280x720) }
+    var selectedDpi by remember { mutableIntStateOf(144) }
+    var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
 
     var editions by remember { mutableStateOf<List<EsdEdition>>(emptyList()) }
     var selectedEdition by remember { mutableStateOf<EsdEdition?>(null) }
@@ -107,16 +118,22 @@ fun FastWin11Screen(onBack: () -> Unit) {
     if (isRunning) {
         var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
         var trackpadMode by remember { mutableStateOf(false) }
-        var cursorX by remember { mutableFloatStateOf(640f) }
-        var cursorY by remember { mutableFloatStateOf(360f) }
+        var showLogs by remember { mutableStateOf(false) }
+        var showResBar by remember { mutableStateOf(false) }
+        var cursorX by remember { mutableFloatStateOf(selectedResolution.width / 2f) }
+        var cursorY by remember { mutableFloatStateOf(selectedResolution.height / 2f) }
 
         fun mapToGuest(pos: Offset): Pair<Int, Int> {
             val bmp = framebuffer
-            val fw = (bmp?.width ?: 1280).toFloat()
-            val fh = (bmp?.height ?: 720).toFloat()
+            val fw = (bmp?.width ?: selectedResolution.width).toFloat()
+            val fh = (bmp?.height ?: selectedResolution.height).toFloat()
             val cw = canvasSize.width.coerceAtLeast(1).toFloat()
             val ch = canvasSize.height.coerceAtLeast(1).toFloat()
-            val scale = minOf(cw / fw, ch / fh)
+            val scale = if (scaleMode == DisplayScaleMode.FILL) {
+                maxOf(cw / fw, ch / fh)
+            } else {
+                minOf(cw / fw, ch / fh)
+            }
             val drawW = fw * scale
             val drawH = fh * scale
             val offX = (cw - drawW) / 2f
@@ -142,20 +159,65 @@ fun FastWin11Screen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(onClick = onBack) {
-                    Text("Home", fontSize = 11.sp, maxLines = 1)
+                    Text("Home", fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
                 Text(
-                    text = "Fast Win11 (.ESD) | $status",
+                    text = "Fast Win11 | $status",
                     color = Color(0xFF80CBC4),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
+                OutlinedButton(onClick = {
+                    scaleMode = if (scaleMode == DisplayScaleMode.FIT) DisplayScaleMode.FILL else DisplayScaleMode.FIT
+                }) {
+                    Text(scaleMode.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = { showResBar = !showResBar }) {
+                    Text("Res", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = { showLogs = !showLogs }) {
+                    Text(if (showLogs) "Hide Logs" else "Logs", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
                 Button(
                     onClick = { PocketNtService.stop(context) },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Stop", fontSize = 11.sp, maxLines = 1)
+                    Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+            }
+
+            if (showResBar) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF242424))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DisplayResolution.entries.filter { it != DisplayResolution.AUTO }.forEach { res ->
+                        FilterChip(
+                            selected = selectedResolution == res,
+                            onClick = {
+                                selectedResolution = res
+                                PocketNtBus.sendResize(res.width, res.height, selectedDpi)
+                            },
+                            label = { Text(res.label, fontSize = 11.sp) }
+                        )
+                    }
+                    listOf(120, 144, 168, 192).forEach { dpi ->
+                        FilterChip(
+                            selected = selectedDpi == dpi,
+                            onClick = {
+                                selectedDpi = dpi
+                                PocketNtBus.sendResize(selectedResolution.width, selectedResolution.height, dpi)
+                            },
+                            label = { Text("${dpi}dpi", fontSize = 11.sp) }
+                        )
+                    }
                 }
             }
 
@@ -163,8 +225,9 @@ fun FastWin11Screen(onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clipToBounds()
                     .onSizeChanged { canvasSize = it }
-                    .pointerInput(trackpadMode, framebuffer) {
+                    .pointerInput(trackpadMode, scaleMode, framebuffer) {
                         detectTapGestures(
                             onTap = { pos ->
                                 val (gx, gy) = if (trackpadMode) Pair(cursorX.roundToInt(), cursorY.roundToInt()) else mapToGuest(pos)
@@ -182,13 +245,15 @@ fun FastWin11Screen(onBack: () -> Unit) {
                             }
                         )
                     }
-                    .pointerInput(trackpadMode, framebuffer) {
+                    .pointerInput(trackpadMode, scaleMode, framebuffer) {
                         detectDragGestures(
                             onDrag = { change, dragAmount ->
                                 change.consume()
+                                val maxW = ((framebuffer?.width ?: selectedResolution.width) - 1).coerceAtLeast(1).toFloat()
+                                val maxH = ((framebuffer?.height ?: selectedResolution.height) - 1).coerceAtLeast(1).toFloat()
                                 if (trackpadMode) {
-                                    cursorX = (cursorX + dragAmount.x).coerceIn(0f, 1279f)
-                                    cursorY = (cursorY + dragAmount.y).coerceIn(0f, 719f)
+                                    cursorX = (cursorX + dragAmount.x).coerceIn(0f, maxW)
+                                    cursorY = (cursorY + dragAmount.y).coerceIn(0f, maxH)
                                     PocketNtBus.sendPointer(cursorX.roundToInt(), cursorY.roundToInt(), 0)
                                 } else {
                                     val (gx, gy) = mapToGuest(change.position)
@@ -211,15 +276,57 @@ fun FastWin11Screen(onBack: () -> Unit) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val fw = img.width.toFloat().coerceAtLeast(1f)
                         val fh = img.height.toFloat().coerceAtLeast(1f)
-                        val scale = minOf(size.width / fw, size.height / fh)
+                        val scale = if (scaleMode == DisplayScaleMode.FILL) {
+                            maxOf(size.width / fw, size.height / fh)
+                        } else {
+                            minOf(size.width / fw, size.height / fh)
+                        }
                         val drawW = (fw * scale).roundToInt()
                         val drawH = (fh * scale).roundToInt()
                         val offX = ((size.width - drawW) / 2f).roundToInt()
                         val offY = ((size.height - drawH) / 2f).roundToInt()
                         drawImage(img, IntOffset(offX, offY), IntSize(drawW, drawH))
+                        if (trackpadMode) {
+                            val cx = offX + (cursorX / fw) * drawW
+                            val cy = offY + (cursorY / fh) * drawH
+                            drawCircle(Color.Green, radius = 7f, center = Offset(cx, cy))
+                            drawCircle(Color.White, radius = 3f, center = Offset(cx, cy))
+                        }
                     }
                 } else {
                     Text(status, color = Color.LightGray, fontFamily = FontFamily.Monospace)
+                }
+
+                if (showLogs) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xDD0D0D0D))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("PocketNT Live Logs (${logs.size})", color = Color.White, fontSize = 12.sp)
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(logs.joinToString("\n")))
+                            }) {
+                                Text("Copy Logs", fontSize = 11.sp)
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            items(logs) { line ->
+                                Text(line, color = Color(0xFF80CBC4), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -285,13 +392,53 @@ fun FastWin11Screen(onBack: () -> Unit) {
             }
         }
 
+        Text("Display Resolution & Scaling", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DisplayResolution.entries.filter { it != DisplayResolution.AUTO }.forEach { res ->
+                FilterChip(
+                    selected = selectedResolution == res,
+                    onClick = { selectedResolution = res },
+                    label = { Text(res.label, fontSize = 11.sp) }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(120, 144, 168, 192).forEach { dpi ->
+                FilterChip(
+                    selected = selectedDpi == dpi,
+                    onClick = { selectedDpi = dpi },
+                    label = { Text("${dpi} DPI", fontSize = 11.sp) }
+                )
+            }
+            DisplayScaleMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = scaleMode == mode,
+                    onClick = { scaleMode = mode },
+                    label = { Text(mode.label, fontSize = 11.sp) }
+                )
+            }
+        }
+
         if (isInstalled) {
             Button(
-                onClick = { PocketNtService.start(context) },
+                onClick = {
+                    PocketNtService.start(
+                        context,
+                        width = selectedResolution.width,
+                        height = selectedResolution.height,
+                        dpi = selectedDpi
+                    )
+                },
                 enabled = hasBinaries && is4k && !isExtracting,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Launch Fast Win11 Desktop")
+                Text("Launch Fast Win11 Desktop (${selectedResolution.width}x${selectedResolution.height})")
             }
             OutlinedButton(
                 onClick = {

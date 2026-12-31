@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aioos.app.service.VmForegroundService
 import com.aioos.app.service.VmSessionBus
+import com.aioos.app.vm.DisplayScaleMode
 import com.aioos.app.vm.VncKeySyms
 import kotlin.math.roundToInt
 
@@ -66,6 +68,7 @@ fun VmDisplayScreen(
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
 
     var trackpadMode by remember { mutableStateOf(false) }
+    var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
     var showToolbar by remember { mutableStateOf(true) }
     var ctrlHeld by remember { mutableStateOf(false) }
     var altHeld by remember { mutableStateOf(false) }
@@ -85,7 +88,7 @@ fun VmDisplayScreen(
         val ch = canvasSize.height.coerceAtLeast(1).toFloat()
         val fw = fbSize.first.coerceAtLeast(1).toFloat()
         val fh = fbSize.second.coerceAtLeast(1).toFloat()
-        val scale = minOf(cw / fw, ch / fh)
+        val scale = if (scaleMode == DisplayScaleMode.FILL) maxOf(cw / fw, ch / fh) else minOf(cw / fw, ch / fh)
         val drawW = fw * scale
         val drawH = fh * scale
         val offX = (cw - drawW) / 2f
@@ -176,6 +179,11 @@ fun VmDisplayScreen(
             OutlinedButton(onClick = { VmSessionBus.setMuted(!isMuted) }) {
                 Text(if (isMuted) "Unmute" else "Mute", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
+            OutlinedButton(onClick = {
+                scaleMode = if (scaleMode == DisplayScaleMode.FIT) DisplayScaleMode.FILL else DisplayScaleMode.FIT
+            }) {
+                Text(scaleMode.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+            }
             OutlinedButton(onClick = { showToolbar = !showToolbar }) {
                 Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
@@ -194,8 +202,9 @@ fun VmDisplayScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .clipToBounds()
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(trackpadMode, fbSize) {
+                .pointerInput(trackpadMode, scaleMode, fbSize) {
                     detectTapGestures(
                         onTap = { pos ->
                             val (vx, vy) = if (trackpadMode) {
@@ -223,7 +232,7 @@ fun VmDisplayScreen(
                         }
                     )
                 }
-                .pointerInput(trackpadMode, fbSize) {
+                .pointerInput(trackpadMode, scaleMode, fbSize) {
                     detectDragGestures(
                         onDrag = { change, dragAmount ->
                             change.consume()
@@ -263,7 +272,11 @@ fun VmDisplayScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val fw = img.width.toFloat().coerceAtLeast(1f)
                     val fh = img.height.toFloat().coerceAtLeast(1f)
-                    val scale = minOf(size.width / fw, size.height / fh)
+                    val scale = if (scaleMode == DisplayScaleMode.FILL) {
+                        maxOf(size.width / fw, size.height / fh)
+                    } else {
+                        minOf(size.width / fw, size.height / fh)
+                    }
                     val drawW = (fw * scale).roundToInt()
                     val drawH = (fh * scale).roundToInt()
                     val offX = ((size.width - drawW) / 2f).roundToInt()

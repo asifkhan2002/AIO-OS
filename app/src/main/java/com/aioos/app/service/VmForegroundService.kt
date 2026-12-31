@@ -159,6 +159,11 @@ class VmForegroundService : Service() {
                             intent.getStringExtra(EXTRA_FIRMWARE) ?: com.aioos.app.vm.FirmwareType.BIOS.name
                         )
                     }.getOrDefault(com.aioos.app.vm.FirmwareType.BIOS),
+                    resolution = runCatching {
+                        com.aioos.app.vm.DisplayResolution.valueOf(
+                            intent.getStringExtra(EXTRA_RESOLUTION) ?: com.aioos.app.vm.DisplayResolution.AUTO.name
+                        )
+                    }.getOrDefault(com.aioos.app.vm.DisplayResolution.AUTO),
                     requiresTpm = intent.getBooleanExtra(EXTRA_REQUIRES_TPM, false),
                     diskInterface = runCatching {
                         DiskInterface.valueOf(intent.getStringExtra(EXTRA_DISK_IF) ?: DiskInterface.IDE.name)
@@ -301,7 +306,11 @@ class VmForegroundService : Service() {
                         }
                         add("-M"); add(cfg.machineType)
                         add("-cpu"); add(effectiveCpu)
-                        add("-vga"); add(cfg.vgaDevice)
+                        if (cfg.vgaDevice == "std" && cfg.resolution != com.aioos.app.vm.DisplayResolution.AUTO) {
+                            add("-device"); add("VGA,xres=${cfg.resolution.width},yres=${cfg.resolution.height}")
+                        } else {
+                            add("-vga"); add(cfg.vgaDevice)
+                        }
                         if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
                             val codeFd = File(biosDir, "edk2-x86_64-code.fd")
                             val varsTemplate = File(biosDir, "edk2-i386-vars.fd")
@@ -547,6 +556,7 @@ class VmForegroundService : Service() {
         const val EXTRA_AUDIO = "extra_audio"
         const val EXTRA_VGA = "extra_vga"
         const val EXTRA_FIRMWARE = "extra_firmware"
+        const val EXTRA_RESOLUTION = "extra_resolution"
         const val EXTRA_REQUIRES_TPM = "extra_requires_tpm"
         const val EXTRA_DISK_IF = "extra_disk_if"
         const val EXTRA_DISK_PATH = "extra_disk_path"
@@ -569,6 +579,7 @@ class VmForegroundService : Service() {
                 putExtra(EXTRA_AUDIO, config.audio.name)
                 putExtra(EXTRA_VGA, config.vgaDevice)
                 putExtra(EXTRA_FIRMWARE, config.firmware.name)
+                putExtra(EXTRA_RESOLUTION, config.resolution.name)
                 putExtra(EXTRA_REQUIRES_TPM, config.requiresTpm)
                 putExtra(EXTRA_DISK_IF, config.diskInterface.name)
                 putExtra(EXTRA_DISK_PATH, config.diskPath)
