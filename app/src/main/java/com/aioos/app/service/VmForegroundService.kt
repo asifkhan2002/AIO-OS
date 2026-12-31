@@ -58,6 +58,9 @@ object VmSessionBus {
     private val _activeConfig = MutableStateFlow(VmLaunchConfig())
     val activeConfig: StateFlow<VmLaunchConfig> = _activeConfig.asStateFlow()
 
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -72,6 +75,7 @@ object VmSessionBus {
 
     fun setRunning(running: Boolean) { _isRunning.value = running }
     fun setConfig(config: VmLaunchConfig) { _activeConfig.value = config }
+    fun setLastError(err: String?) { _lastError.value = err }
     fun appendLog(line: String) { _logs.value = (_logs.value + line).takeLast(350) }
     fun clearLogs() { _logs.value = emptyList() }
     fun updateVncStatus(status: String) { _vncStatus.value = status }
@@ -311,7 +315,7 @@ class VmForegroundService : Service() {
                                 "--ctrl", "type=unixio,path=${tpmSock.absolutePath}",
                                 "--tpm2"
                             )
-                            val tpmRes = NativeFdHelper.spawnWithFds(tpmArgs, applicationInfo.nativeLibraryDir, IntArray(0))
+                            val tpmRes = NativeFdHelper.spawnWithFds(tpmArgs, applicationInfo.nativeLibraryDir, null, IntArray(0))
                             if (tpmRes[0] > 0) {
                                 add("-chardev"); add("socket,id=chrtpm,path=${tpmSock.absolutePath}")
                                 add("-tpmdev"); add("emulator,id=tpm0,chardev=chrtpm")
@@ -403,17 +407,24 @@ class VmForegroundService : Service() {
                     add("-no-reboot")
                 }
 
-                VmSessionBus.appendLog("Executing (keepFds=$keepFds): ${args.joinToString(" ")}")
+                VmSessionBus.setLastError(null)
+                val shimPath = File(applicationInfo.nativeLibraryDir, "libfd_shim.so").let {
+                    if (it.exists()) it.absolutePath else null
+                }
+                VmSessionBus.appendLog("Executing (keepFds=$keepFds, ldPreload=$shimPath): ${args.joinToString(" ")}")
 
                 val spawnRes = NativeFdHelper.spawnWithFds(
                     args.toTypedArray(),
                     applicationInfo.nativeLibraryDir,
+                    shimPath,
                     keepFds.toIntArray()
                 )
                 val pid = spawnRes[0]
                 val readFd = spawnRes[1]
                 if (pid <= 0) {
-                    VmSessionBus.appendLog("Native spawn failed (errno=$readFd)")
+                    val msg = "Native spawn failed (errno=$readFd)"
+                    VmSessionBus.appendLog(msg)
+                    VmSessionBus.setLastError(msg)
                     return@launch
                 }
                 qemuPid = pid
@@ -425,17 +436,24 @@ class VmForegroundService : Service() {
                     }
                 }
 
+                var lastQemuLine: String? = null
                 FileInputStream(stdoutPfd.fileDescriptor).bufferedReader().useLines { lines ->
                     lines.forEach { line ->
+                        lastQemuLine = line
                         VmSessionBus.appendLog("[qemu] $line")
                     }
                 }
 
                 val exitCode = NativeFdHelper.waitForPid(pid)
                 VmSessionBus.appendLog("QEMU exited with code $exitCode")
+                if (exitCode != 0) {
+                    VmSessionBus.setLastError(lastQemuLine ?: "QEMU exited with code $exitCode")
+                }
                 vncJob.cancel()
             } catch (t: Throwable) {
-                VmSessionBus.appendLog("Launch failed: ${t.javaClass.simpleName}: ${t.message}")
+                val msg = "Launch failed: ${t.javaClass.simpleName}: ${t.message}"
+                VmSessionBus.appendLog(msg)
+                VmSessionBus.setLastError(msg)
             } finally {
                 audioJob?.cancel()
                 runCatching { stdoutPfd?.close() }

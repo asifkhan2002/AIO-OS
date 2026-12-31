@@ -30,6 +30,7 @@ Java_com_aioos_app_vm_NativeFdHelper_spawnWithFds(
     jclass clazz,
     jobjectArray jArgv,
     jstring jLdLibraryPath,
+    jstring jLdPreload,
     jintArray jKeepFds
 ) {
     (void)clazz;
@@ -44,6 +45,7 @@ Java_com_aioos_app_vm_NativeFdHelper_spawnWithFds(
     }
 
     const char *ldPath = jLdLibraryPath ? (*env)->GetStringUTFChars(env, jLdLibraryPath, NULL) : NULL;
+    const char *ldPreload = jLdPreload ? (*env)->GetStringUTFChars(env, jLdPreload, NULL) : NULL;
 
     jsize keepCount = jKeepFds ? (*env)->GetArrayLength(env, jKeepFds) : 0;
     jint *keepPtr = keepCount > 0 ? (*env)->GetIntArrayElements(env, jKeepFds, NULL) : NULL;
@@ -53,6 +55,7 @@ Java_com_aioos_app_vm_NativeFdHelper_spawnWithFds(
         int err = errno;
         if (keepPtr) (*env)->ReleaseIntArrayElements(env, jKeepFds, keepPtr, JNI_ABORT);
         if (ldPath) (*env)->ReleaseStringUTFChars(env, jLdLibraryPath, ldPath);
+        if (ldPreload) (*env)->ReleaseStringUTFChars(env, jLdPreload, ldPreload);
         for (jsize i = 0; i < argc; i++) free(argv[i]);
         free(argv);
         jintArray res = (*env)->NewIntArray(env, 2);
@@ -105,6 +108,9 @@ Java_com_aioos_app_vm_NativeFdHelper_spawnWithFds(
         if (ldPath) {
             setenv("LD_LIBRARY_PATH", ldPath, 1);
         }
+        if (ldPreload) {
+            setenv("LD_PRELOAD", ldPreload, 1);
+        }
 
         execv(argv[0], argv);
         _exit(127);
@@ -114,6 +120,7 @@ Java_com_aioos_app_vm_NativeFdHelper_spawnWithFds(
     close(pipefd[1]);
     if (keepPtr) (*env)->ReleaseIntArrayElements(env, jKeepFds, keepPtr, JNI_ABORT);
     if (ldPath) (*env)->ReleaseStringUTFChars(env, jLdLibraryPath, ldPath);
+    if (ldPreload) (*env)->ReleaseStringUTFChars(env, jLdPreload, ldPreload);
     for (jsize i = 0; i < argc; i++) free(argv[i]);
     free(argv);
 

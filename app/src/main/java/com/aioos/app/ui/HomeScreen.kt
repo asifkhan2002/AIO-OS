@@ -82,6 +82,7 @@ fun HomeScreen(
     val isRunning by VmSessionBus.isRunning.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
     val vncStatus by VmSessionBus.vncStatus.collectAsState()
+    val lastError by VmSessionBus.lastError.collectAsState()
     val logs by VmSessionBus.logs.collectAsState()
     val logListState = rememberLazyListState()
 
@@ -121,6 +122,28 @@ fun HomeScreen(
             }
             Button(onClick = onNewVm) {
                 Text(stringResource(R.string.new_vm))
+            }
+        }
+
+        lastError?.let { err ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "VM Error: $err",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { VmSessionBus.setLastError(null) }) {
+                        Text("Dismiss", fontSize = 11.sp)
+                    }
+                }
             }
         }
 
