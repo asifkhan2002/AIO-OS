@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.FileInputStream
 
 object VmSessionBus {
     private val _isRunning = MutableStateFlow(false)
@@ -102,7 +103,8 @@ object VmSessionBus {
 class VmForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var qemuProcess: Process? = null
+    @Volatile
+    private var qemuPid: Int = -1
     private var runnerJob: Job? = null
     private val vncClient = VncSocketClient()
     private val audioPlayer = QemuAudioPlayer()
@@ -134,6 +136,7 @@ class VmForegroundService : Service() {
                 val cfg = VmLaunchConfig(
                     vmId = intent.getStringExtra(EXTRA_VM_ID),
                     vmName = intent.getStringExtra(EXTRA_VM_NAME) ?: "AIO OS VM",
+                    profileId = intent.getStringExtra(EXTRA_PROFILE_ID) ?: "win98",
                     arch = runCatching {
                         QemuArch.valueOf(intent.getStringExtra(EXTRA_ARCH) ?: QemuArch.I386.name)
                     }.getOrDefault(QemuArch.I386),
@@ -185,15 +188,19 @@ class VmForegroundService : Service() {
         }
     }
 
-    private fun openSafFdForQemu(uriString: String?, label: String): String? {
+    private fun openSafFdForQemu(
+        uriString: String?,
+        label: String,
+        keepFds: MutableList<Int>
+    ): String? {
         if (uriString.isNullOrEmpty()) return null
         return try {
             val uri = Uri.parse(uriString)
             val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return null
             openPfds.add(pfd)
             val fd = pfd.fd
-            val cleared = NativeFdHelper.clearCloExec(fd)
-            VmSessionBus.appendLog("Opened $label SAF fd=$fd (cloexec cleared=$cleared)")
+            keepFds.add(fd)
+            VmSessionBus.appendLog("Opened $label SAF fd=$fd")
             "/proc/self/fd/$fd"
         } catch (t: Throwable) {
             VmSessionBus.appendLog("ERROR opening $label: ${t.message}")
@@ -212,6 +219,7 @@ class VmForegroundService : Service() {
 
         runnerJob = serviceScope.launch {
             var audioJob: Job? = null
+            var stdoutPfd: ParcelFileDescriptor? = null
             try {
                 val binary = QemuBinaryInspector.resolveBinary(this@VmForegroundService, cfg.arch)
                 VmSessionBus.appendLog("Resolved binary: ${binary.absolutePath}")
@@ -241,14 +249,19 @@ class VmForegroundService : Service() {
                     }
                 }
 
-                val isoPath = openSafFdForQemu(cfg.isoUri, "ISO")
-                val floppyPath = openSafFdForQemu(cfg.floppyUri, "Floppy")
+                val keepFds = mutableListOf<Int>()
+                val isoPath = openSafFdForQemu(cfg.isoUri, "ISO", keepFds)
+                val floppyPath = openSafFdForQemu(cfg.floppyUri, "Floppy", keepFds)
+
+                val useAhci = cfg.arch != QemuArch.AARCH64 &&
+                    (cfg.diskInterface == DiskInterface.SATA || cfg.machineType == "q35")
 
                 val args = buildList {
                     add(binary.absolutePath)
                     add("-L"); add(biosDir.absolutePath)
                     add("-m"); add(cfg.ramMb.toString())
                     add("-smp"); add(cfg.cpuCores.toString())
+                    add("-rtc"); add("base=localtime")
 
                     if (cfg.arch == QemuArch.AARCH64) {
                         add("-M"); add("virt")
@@ -260,29 +273,35 @@ class VmForegroundService : Service() {
                         add("-vga"); add(cfg.vgaDevice)
                     }
 
+                    if (useAhci) {
+                        add("-device"); add("ahci,id=ahci0")
+                    }
+
                     // Virtual disk (qcow2)
                     val diskPath = cfg.diskPath
                     if (!diskPath.isNullOrEmpty() && File(diskPath).exists()) {
-                        when (cfg.diskInterface) {
-                            DiskInterface.IDE -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk")
+                        when {
+                            cfg.diskInterface == DiskInterface.VIRTIO -> {
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio")
                             }
-                            DiskInterface.SATA -> {
-                                add("-device"); add("ahci,id=ahci0")
+                            useAhci -> {
                                 add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none")
                                 add("-device"); add("ide-hd,drive=disk0,bus=ahci0.0")
                             }
-                            DiskInterface.VIRTIO -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio")
+                            else -> {
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk")
                             }
                         }
                     }
 
-                    // ISO (via /proc/self/fd/<fd>)
-                    if (isoPath != null && cfg.bootTarget == BootTarget.INSTALLER_ISO) {
-                        add("-drive"); add("file=$isoPath,media=cdrom,readonly=on,if=ide,index=2")
-                    } else if (isoPath != null) {
-                        add("-drive"); add("file=$isoPath,media=cdrom,readonly=on,if=ide,index=2")
+                    // ISO (via /proc/self/fd/<fd> preserved by NativeFdHelper.spawnWithFds)
+                    if (isoPath != null) {
+                        if (useAhci) {
+                            add("-drive"); add("id=cd0,file=$isoPath,media=cdrom,readonly=on,if=none")
+                            add("-device"); add("ide-cd,drive=cd0,bus=ahci0.1")
+                        } else {
+                            add("-drive"); add("file=$isoPath,media=cdrom,readonly=on,if=ide,index=2")
+                        }
                     }
 
                     // Optional boot floppy (Windows 95)
@@ -298,6 +317,12 @@ class VmForegroundService : Service() {
                             else -> "order=cd"
                         }
                         add("-boot"); add(bootOrder)
+                    }
+
+                    // Absolute pointer for XP+ (Win95/98 use PS/2 mouse)
+                    if (cfg.arch != QemuArch.AARCH64 && cfg.profileId !in listOf("win95", "win98")) {
+                        add("-usb")
+                        add("-device"); add("usb-tablet")
                     }
 
                     // User-mode networking (slirp)
@@ -326,12 +351,21 @@ class VmForegroundService : Service() {
                     add("-no-reboot")
                 }
 
-                VmSessionBus.appendLog("Executing: ${args.joinToString(" ")}")
+                VmSessionBus.appendLog("Executing (keepFds=$keepFds): ${args.joinToString(" ")}")
 
-                val pb = ProcessBuilder(args).redirectErrorStream(true)
-                pb.environment()["LD_LIBRARY_PATH"] = applicationInfo.nativeLibraryDir
-                val proc = pb.start()
-                qemuProcess = proc
+                val spawnRes = NativeFdHelper.spawnWithFds(
+                    args.toTypedArray(),
+                    applicationInfo.nativeLibraryDir,
+                    keepFds.toIntArray()
+                )
+                val pid = spawnRes[0]
+                val readFd = spawnRes[1]
+                if (pid <= 0) {
+                    VmSessionBus.appendLog("Native spawn failed (errno=$readFd)")
+                    return@launch
+                }
+                qemuPid = pid
+                stdoutPfd = ParcelFileDescriptor.adoptFd(readFd)
 
                 val vncJob = launch {
                     vncClient.connectAndStream(socketFile) { msg ->
@@ -339,21 +373,22 @@ class VmForegroundService : Service() {
                     }
                 }
 
-                proc.inputStream.bufferedReader().useLines { lines ->
+                FileInputStream(stdoutPfd.fileDescriptor).bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         VmSessionBus.appendLog("[qemu] $line")
                     }
                 }
 
-                val exitCode = proc.waitFor()
+                val exitCode = NativeFdHelper.waitForPid(pid)
                 VmSessionBus.appendLog("QEMU exited with code $exitCode")
                 vncJob.cancel()
             } catch (t: Throwable) {
                 VmSessionBus.appendLog("Launch failed: ${t.javaClass.simpleName}: ${t.message}")
             } finally {
                 audioJob?.cancel()
+                runCatching { stdoutPfd?.close() }
                 closeOpenPfds()
-                qemuProcess = null
+                qemuPid = -1
                 vncClient.reset()
                 VmSessionBus.setRunning(false)
                 stopSelf()
@@ -382,8 +417,11 @@ class VmForegroundService : Service() {
     }
 
     private fun stopVm() {
-        qemuProcess?.destroy()
-        qemuProcess = null
+        val pid = qemuPid
+        if (pid > 0) {
+            NativeFdHelper.killPid(pid)
+            qemuPid = -1
+        }
         runnerJob?.cancel()
         runnerJob = null
         closeOpenPfds()
@@ -417,6 +455,7 @@ class VmForegroundService : Service() {
         const val ACTION_POWERDOWN = "com.aioos.app.ACTION_POWERDOWN_VM"
         const val EXTRA_VM_ID = "extra_vm_id"
         const val EXTRA_VM_NAME = "extra_vm_name"
+        const val EXTRA_PROFILE_ID = "extra_profile_id"
         const val EXTRA_ARCH = "extra_arch"
         const val EXTRA_MACHINE = "extra_machine"
         const val EXTRA_CPU = "extra_cpu"
@@ -436,6 +475,7 @@ class VmForegroundService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_VM_ID, config.vmId)
                 putExtra(EXTRA_VM_NAME, config.vmName)
+                putExtra(EXTRA_PROFILE_ID, config.profileId)
                 putExtra(EXTRA_ARCH, config.arch.name)
                 putExtra(EXTRA_MACHINE, config.machineType)
                 putExtra(EXTRA_CPU, config.cpuModel)

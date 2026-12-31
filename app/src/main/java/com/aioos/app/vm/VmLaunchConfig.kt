@@ -18,6 +18,7 @@ enum class AudioDevice(val label: String, val qemuArgs: List<String>) {
 data class VmLaunchConfig(
     val vmId: String? = null,
     val vmName: String = "Quick Boot Test",
+    val profileId: String = "win98",
     val arch: QemuArch = QemuArch.I386,
     val machineType: String = "pc",
     val cpuModel: String = "pentium2",
@@ -36,6 +37,7 @@ data class VmLaunchConfig(
         fun fromSpec(spec: VmSpec): VmLaunchConfig = VmLaunchConfig(
             vmId = spec.id,
             vmName = spec.name,
+            profileId = spec.profileId,
             arch = spec.arch,
             machineType = spec.machineType,
             cpuModel = spec.cpuModel,

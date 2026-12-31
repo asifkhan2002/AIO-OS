@@ -238,6 +238,17 @@ fun HomeScreen(
                                         }
                                         OutlinedButton(
                                             onClick = {
+                                                val nextRam = if (vm.ramMb >= 2048) 512 else vm.ramMb + 256
+                                                val updated = vm.copy(ramMb = nextRam)
+                                                VmRepository.save(context, updated)
+                                                vms = VmRepository.listAll(context)
+                                            },
+                                            enabled = !isRunning
+                                        ) {
+                                            Text("RAM+", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
                                                 snapshotVm = vm
                                                 snapshotOutput = "Loading snapshots..."
                                                 scope.launch {
@@ -248,13 +259,13 @@ fun HomeScreen(
                                             },
                                             enabled = !isRunning
                                         ) {
-                                            Text("Snapshots", fontSize = 11.sp)
+                                            Text("Snap", fontSize = 11.sp)
                                         }
                                         OutlinedButton(
                                             onClick = { deleteCandidate = vm },
                                             enabled = !isRunning
                                         ) {
-                                            Text("Delete", fontSize = 11.sp)
+                                            Text("Del", fontSize = 11.sp)
                                         }
                                     }
                                 }
