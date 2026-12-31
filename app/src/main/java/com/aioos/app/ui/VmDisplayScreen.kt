@@ -75,6 +75,7 @@ fun VmDisplayScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val framebuffer by VmSessionBus.framebuffer.collectAsState()
+    val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val fbSize by VmSessionBus.fbSize.collectAsState()
     val isMuted by VmSessionBus.isMuted.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
@@ -480,112 +481,127 @@ fun VmDisplayScreen(
             }
         }
 
-        // Collapsible Input & Control Dock
+        // Collapsible Input & Control Dock (uniform button style + Enter key)
         if (showToolbar) {
             Surface(color = Color(0xFF1E1E1E)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // Row 1: Mouse controls + Soft Keyboard
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
+                        DockKeyButton(
+                            label = if (trackpadMode) "Trackpad" else "Touch",
                             selected = trackpadMode,
-                            onClick = { trackpadMode = !trackpadMode },
-                            label = { Text(if (trackpadMode) "Trackpad" else "Touch", fontSize = 11.sp) }
+                            onClick = { trackpadMode = !trackpadMode }
                         )
-                        OutlinedButton(onClick = {
-                            val x = cursorX.roundToInt()
-                            val y = cursorY.roundToInt()
-                            VmSessionBus.sendPointerEvent(x, y, 1)
-                            VmSessionBus.sendPointerEvent(x, y, 0)
-                        }) { Text("L-Click", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            val x = cursorX.roundToInt()
-                            val y = cursorY.roundToInt()
-                            VmSessionBus.sendPointerEvent(x, y, 4)
-                            VmSessionBus.sendPointerEvent(x, y, 0)
-                        }) { Text("R-Click", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            val x = cursorX.roundToInt()
-                            val y = cursorY.roundToInt()
-                            VmSessionBus.sendPointerEvent(x, y, 8)
-                            VmSessionBus.sendPointerEvent(x, y, 0)
-                        }) { Text("Wheel ↑", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            val x = cursorX.roundToInt()
-                            val y = cursorY.roundToInt()
-                            VmSessionBus.sendPointerEvent(x, y, 16)
-                            VmSessionBus.sendPointerEvent(x, y, 0)
-                        }) { Text("Wheel ↓", fontSize = 11.sp) }
-                        FilledTonalButton(onClick = {
-                            focusRequester.requestFocus()
-                            keyboardController?.show()
-                        }) { Text("Keyboard", fontSize = 11.sp) }
+                        DockKeyButton(
+                            label = "L-Click",
+                            onClick = {
+                                val x = cursorX.roundToInt()
+                                val y = cursorY.roundToInt()
+                                VmSessionBus.sendPointerEvent(x, y, 1)
+                                VmSessionBus.sendPointerEvent(x, y, 0)
+                            }
+                        )
+                        DockKeyButton(
+                            label = "R-Click",
+                            onClick = {
+                                val x = cursorX.roundToInt()
+                                val y = cursorY.roundToInt()
+                                VmSessionBus.sendPointerEvent(x, y, 4)
+                                VmSessionBus.sendPointerEvent(x, y, 0)
+                            }
+                        )
+                        DockKeyButton(
+                            label = "Wheel ↑",
+                            onClick = {
+                                val x = cursorX.roundToInt()
+                                val y = cursorY.roundToInt()
+                                VmSessionBus.sendPointerEvent(x, y, 8)
+                                VmSessionBus.sendPointerEvent(x, y, 0)
+                            }
+                        )
+                        DockKeyButton(
+                            label = "Wheel ↓",
+                            onClick = {
+                                val x = cursorX.roundToInt()
+                                val y = cursorY.roundToInt()
+                                VmSessionBus.sendPointerEvent(x, y, 16)
+                                VmSessionBus.sendPointerEvent(x, y, 0)
+                            }
+                        )
+                        DockKeyButton(
+                            label = "Keyboard",
+                            onClick = {
+                                focusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+                        )
                     }
 
-                    // Row 2: Modifiers + System keys + F1-F12
+                    // Row 2: Modifiers + Enter + System keys + F1-F12
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
+                        DockKeyButton(
+                            label = "Ctrl",
                             selected = ctrlHeld,
                             onClick = {
                                 ctrlHeld = !ctrlHeld
                                 VmSessionBus.sendKeyEvent(VncKeySyms.CTRL_L, ctrlHeld)
-                            },
-                            label = { Text("Ctrl", fontSize = 11.sp) }
+                            }
                         )
-                        FilterChip(
+                        DockKeyButton(
+                            label = "Alt",
                             selected = altHeld,
                             onClick = {
                                 altHeld = !altHeld
                                 VmSessionBus.sendKeyEvent(VncKeySyms.ALT_L, altHeld)
-                            },
-                            label = { Text("Alt", fontSize = 11.sp) }
+                            }
                         )
-                        FilterChip(
+                        DockKeyButton(
+                            label = "Win",
                             selected = winHeld,
                             onClick = {
                                 winHeld = !winHeld
                                 VmSessionBus.sendKeyEvent(VncKeySyms.SUPER_L, winHeld)
-                            },
-                            label = { Text("Win", fontSize = 11.sp) }
+                            }
                         )
-                        FilterChip(
+                        DockKeyButton(
+                            label = "Shift",
                             selected = shiftHeld,
                             onClick = {
                                 shiftHeld = !shiftHeld
                                 VmSessionBus.sendKeyEvent(VncKeySyms.SHIFT_L, shiftHeld)
-                            },
-                            label = { Text("Shift", fontSize = 11.sp) }
+                            }
                         )
-                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.ESCAPE) }) {
-                            Text("Esc", fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.TAB) }) {
-                            Text("Tab", fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.DELETE) }) {
-                            Text("Del", fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = {
-                            VmSessionBus.sendKeyCombo(
-                                VncKeySyms.CTRL_L,
-                                VncKeySyms.ALT_L,
-                                VncKeySyms.DELETE
-                            )
-                        }) { Text("Ctrl+Alt+Del", fontSize = 11.sp) }
+                        DockKeyButton(label = "Enter", onClick = { sendKeyWithModifiers(VncKeySyms.RETURN) })
+                        DockKeyButton(label = "Esc", onClick = { sendKeyWithModifiers(VncKeySyms.ESCAPE) })
+                        DockKeyButton(label = "Tab", onClick = { sendKeyWithModifiers(VncKeySyms.TAB) })
+                        DockKeyButton(label = "Del", onClick = { sendKeyWithModifiers(VncKeySyms.DELETE) })
+                        DockKeyButton(
+                            label = "Ctrl+Alt+Del",
+                            onClick = {
+                                VmSessionBus.sendKeyCombo(
+                                    VncKeySyms.CTRL_L,
+                                    VncKeySyms.ALT_L,
+                                    VncKeySyms.DELETE
+                                )
+                            }
+                        )
 
                         val fKeys = listOf(
                             "F1" to VncKeySyms.F1, "F2" to VncKeySyms.F2, "F3" to VncKeySyms.F3,
@@ -594,13 +610,40 @@ fun VmDisplayScreen(
                             "F10" to VncKeySyms.F10, "F11" to VncKeySyms.F11, "F12" to VncKeySyms.F12
                         )
                         fKeys.forEach { (label, ks) ->
-                            OutlinedButton(onClick = { sendKeyWithModifiers(ks) }) {
-                                Text(label, fontSize = 11.sp)
-                            }
+                            DockKeyButton(label = label, onClick = { sendKeyWithModifiers(ks) })
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DockKeyButton(
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.height(34.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected) Color(0xFF264D47) else Color(0xFF262930),
+            contentColor = if (selected) Color(0xFF80CBC4) else Color(0xFFE8EAED)
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (selected) Color(0xFF80CBC4) else Color(0xFF454A54)
+        )
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
