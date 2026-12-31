@@ -300,6 +300,34 @@ class VncSocketClient {
         }
     }
 
+    fun sendPointerClick(scope: CoroutineScope, x: Int, y: Int, buttonMask: Int) {
+        val out = outputStream ?: return
+        val (w, h) = _fbSize.value
+        val clampedX = x.coerceIn(0, (w - 1).coerceAtLeast(0))
+        val clampedY = y.coerceIn(0, (h - 1).coerceAtLeast(0))
+        scope.launch(Dispatchers.IO) {
+            fun writeMask(mask: Int) {
+                val pkt = ByteBuffer.allocate(6).order(ByteOrder.BIG_ENDIAN).apply {
+                    put(5.toByte())
+                    put(mask.toByte())
+                    putShort(clampedX.toShort())
+                    putShort(clampedY.toShort())
+                }.array()
+                synchronized(writeLock) {
+                    out.write(pkt)
+                    out.flush()
+                }
+            }
+            runCatching {
+                writeMask(0)
+                kotlinx.coroutines.delay(10)
+                writeMask(buttonMask)
+                kotlinx.coroutines.delay(30)
+                writeMask(0)
+            }
+        }
+    }
+
     fun sendKeyEvent(scope: CoroutineScope, keysym: Int, down: Boolean) {
         val out = outputStream ?: return
         scope.launch(Dispatchers.IO) {

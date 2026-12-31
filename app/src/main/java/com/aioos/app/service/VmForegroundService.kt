@@ -95,6 +95,10 @@ object VmSessionBus {
         activeVnc?.sendPointerEvent(inputScope, x, y, buttonMask)
     }
 
+    fun sendPointerClick(x: Int, y: Int, buttonMask: Int) {
+        activeVnc?.sendPointerClick(inputScope, x, y, buttonMask)
+    }
+
     fun sendKeyEvent(keysym: Int, down: Boolean) {
         activeVnc?.sendKeyEvent(inputScope, keysym, down)
     }

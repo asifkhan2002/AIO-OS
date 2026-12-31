@@ -391,8 +391,7 @@ fun VmDisplayScreen(
                                     cursorY = it.second.toFloat()
                                 }
                             }
-                            VmSessionBus.sendPointerEvent(vx, vy, 1)
-                            VmSessionBus.sendPointerEvent(vx, vy, 0)
+                            VmSessionBus.sendPointerClick(vx, vy, 1)
                         },
                         onLongPress = { pos ->
                             val (vx, vy) = if (trackpadMode) {
@@ -403,8 +402,7 @@ fun VmDisplayScreen(
                                     cursorY = it.second.toFloat()
                                 }
                             }
-                            VmSessionBus.sendPointerEvent(vx, vy, 4) // Right click
-                            VmSessionBus.sendPointerEvent(vx, vy, 0)
+                            VmSessionBus.sendPointerClick(vx, vy, 4) // Right click
                         }
                     )
                 }
@@ -413,9 +411,13 @@ fun VmDisplayScreen(
                         onDrag = { change, dragAmount ->
                             change.consume()
                             if (trackpadMode) {
-                                cursorX = (cursorX + dragAmount.x * 0.8f)
+                                val cw = canvasSize.width.coerceAtLeast(1).toFloat()
+                                val ch = canvasSize.height.coerceAtLeast(1).toFloat()
+                                val gainX = (fbSize.first.toFloat() / cw).coerceIn(0.6f, 2.5f) * 1.25f
+                                val gainY = (fbSize.second.toFloat() / ch).coerceIn(0.6f, 2.5f) * 1.25f
+                                cursorX = (cursorX + dragAmount.x * gainX)
                                     .coerceIn(0f, (fbSize.first - 1).coerceAtLeast(0).toFloat())
-                                cursorY = (cursorY + dragAmount.y * 0.8f)
+                                cursorY = (cursorY + dragAmount.y * gainY)
                                     .coerceIn(0f, (fbSize.second - 1).coerceAtLeast(0).toFloat())
                                 VmSessionBus.sendPointerEvent(
                                     cursorX.roundToInt(),
@@ -508,8 +510,7 @@ fun VmDisplayScreen(
                             onClick = {
                                 val x = cursorX.roundToInt()
                                 val y = cursorY.roundToInt()
-                                VmSessionBus.sendPointerEvent(x, y, 1)
-                                VmSessionBus.sendPointerEvent(x, y, 0)
+                                VmSessionBus.sendPointerClick(x, y, 1)
                             }
                         )
                         DockKeyButton(
@@ -517,8 +518,7 @@ fun VmDisplayScreen(
                             onClick = {
                                 val x = cursorX.roundToInt()
                                 val y = cursorY.roundToInt()
-                                VmSessionBus.sendPointerEvent(x, y, 4)
-                                VmSessionBus.sendPointerEvent(x, y, 0)
+                                VmSessionBus.sendPointerClick(x, y, 4)
                             }
                         )
                         DockKeyButton(
