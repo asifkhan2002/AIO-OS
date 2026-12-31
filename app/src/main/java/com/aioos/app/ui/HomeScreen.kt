@@ -100,7 +100,52 @@ fun HomeScreen(
     var snapshotOutput by remember { mutableStateOf("") }
     var snapshotName by remember { mutableStateOf("snap1") }
     var deleteCandidate by remember { mutableStateOf<VmSpec?>(null) }
+    var exportCandidate by remember { mutableStateOf<VmSpec?>(null) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var isBackingUp by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+
+    val exportVmLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val vm = exportCandidate
+        exportCandidate = null
+        if (uri != null && vm != null) {
+            isBackingUp = true
+            backupStatus = "Starting export of ${vm.name}..."
+            scope.launch {
+                com.aioos.app.vm.VmBackupManager.exportVm(context, vm, uri) { msg ->
+                    backupStatus = msg
+                }.onFailure { err ->
+                    backupStatus = "Export failed: ${err.message}"
+                }
+                isBackingUp = false
+            }
+        }
+    }
+
+    val importVmLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isBackingUp = true
+            backupStatus = "Importing VM backup..."
+            scope.launch {
+                com.aioos.app.vm.VmBackupManager.importVm(context, uri) { msg ->
+                    backupStatus = msg
+                }.fold(
+                    onSuccess = { spec ->
+                        vms = VmRepository.listAll(context)
+                        backupStatus = "Imported ${spec.name} successfully!"
+                    },
+                    onFailure = { err ->
+                        backupStatus = "Import failed: ${err.message}"
+                    }
+                )
+                isBackingUp = false
+            }
+        }
+    }
 
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
@@ -132,14 +177,22 @@ fun HomeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        val batteryIntent = remember(isRunning) {
+            context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }
+        val batLevel = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val batTempC = (batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+        val isPaused by VmSessionBus.isPaused.collectAsState()
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 androidx.compose.material3.Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -152,19 +205,25 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1
                     )
+                    val batText = if (batLevel >= 0) " | ${batLevel}% (${"%.0f".format(batTempC)}°C)" else ""
                     Text(
-                        text = "RAM: ${hwInfo.availableRamMb}/${hwInfo.totalRamMb} MB | Free: ${"%.1f".format(hwInfo.freeStorageGb)} GB",
-                        style = MaterialTheme.typography.bodySmall
+                        text = "RAM: ${hwInfo.availableRamMb}/${hwInfo.totalRamMb} MB | ${"%.1f".format(hwInfo.freeStorageGb)} GB$batText",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1
                     )
                 }
             }
-            Button(onClick = onNewVm) {
-                Text(stringResource(R.string.new_vm))
+            Button(
+                onClick = onNewVm,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(stringResource(R.string.new_vm), maxLines = 1, softWrap = false)
             }
         }
 
@@ -192,26 +251,66 @@ fun HomeScreen(
 
         if (isRunning) {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Running: ${activeConfig.vmName}", style = MaterialTheme.typography.titleSmall)
-                        Text("VNC: $vncStatus", fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Running: ${activeConfig.vmName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (isPaused) "PAUSED" else vncStatus,
+                            fontSize = 11.sp,
+                            color = if (isPaused) Color(0xFFE65100) else Color(0xFF2E7D32),
+                            maxLines = 1
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = onOpenDisplay) { Text("Display", fontSize = 11.sp) }
-                        OutlinedButton(onClick = { VmForegroundService.powerDown(context) }) {
-                            Text("ACPI Off", fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenDisplay,
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Display", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (isPaused) VmForegroundService.resumeVm(context)
+                                else VmForegroundService.pauseVm(context)
+                            },
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text(if (isPaused) "Resume" else "Pause", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { VmForegroundService.powerDown(context) },
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("ACPI Off", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = { VmForegroundService.stop(context) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        ) { Text("Kill", fontSize = 11.sp) }
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.weight(0.8f).height(34.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Kill", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
@@ -226,6 +325,25 @@ fun HomeScreen(
 
         when (selectedTab) {
             0 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { importVmLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        enabled = !isRunning && !isBackingUp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isBackingUp) "Backup in progress..." else "Import VM Backup (.aioos.zip)", fontSize = 12.sp)
+                    }
+                }
+                if (isBackingUp) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                backupStatus?.let { msg ->
+                    Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                }
                 if (vms.isEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -397,16 +515,30 @@ fun HomeScreen(
                                                 }
                                             },
                                             enabled = !isRunning,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                                         ) {
-                                            Text("Snap", fontSize = 11.sp, maxLines = 1)
+                                            Text("Snap", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                exportCandidate = vm
+                                                val safeName = vm.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                                exportVmLauncher.launch("$safeName.aioos.zip")
+                                            },
+                                            enabled = !isRunning && !isBackingUp,
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("Export", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         }
                                         OutlinedButton(
                                             onClick = { deleteCandidate = vm },
                                             enabled = !isRunning,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                                         ) {
-                                            Text("Del", fontSize = 11.sp, maxLines = 1)
+                                            Text("Del", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }

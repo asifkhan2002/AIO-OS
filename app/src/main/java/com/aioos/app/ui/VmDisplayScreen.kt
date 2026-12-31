@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -78,11 +80,14 @@ fun VmDisplayScreen(
     val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val fbSize by VmSessionBus.fbSize.collectAsState()
     val isMuted by VmSessionBus.isMuted.collectAsState()
+    val isPaused by VmSessionBus.isPaused.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
     val snapshotStatus by VmSessionBus.snapshotStatus.collectAsState()
 
     var trackpadMode by remember { mutableStateOf(false) }
     var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
     var showToolbar by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var isLandscape by remember {
@@ -115,11 +120,12 @@ fun VmDisplayScreen(
         val ch = canvasSize.height.coerceAtLeast(1).toFloat()
         val fw = fbSize.first.coerceAtLeast(1).toFloat()
         val fh = fbSize.second.coerceAtLeast(1).toFloat()
-        val scale = if (scaleMode == DisplayScaleMode.FILL) maxOf(cw / fw, ch / fh) else minOf(cw / fw, ch / fh)
+        val baseScale = if (scaleMode == DisplayScaleMode.FILL) maxOf(cw / fw, ch / fh) else minOf(cw / fw, ch / fh)
+        val scale = baseScale * zoomScale
         val drawW = fw * scale
         val drawH = fh * scale
-        val offX = (cw - drawW) / 2f
-        val offY = (ch - drawH) / 2f
+        val offX = (cw - drawW) / 2f + panOffset.x
+        val offY = (ch - drawH) / 2f + panOffset.y
         val vx = (((pos.x - offX) / drawW) * fw).roundToInt().coerceIn(0, fbSize.first - 1)
         val vy = (((pos.y - offY) / drawH) * fh).roundToInt().coerceIn(0, fbSize.second - 1)
         return Pair(vx, vy)
@@ -333,6 +339,23 @@ fun VmDisplayScreen(
                             }
 
                             TextButton(
+                                onClick = {
+                                    if (isPaused) VmForegroundService.resumeVm(context)
+                                    else VmForegroundService.pauseVm(context)
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isPaused) "Resume" else "Pause",
+                                    color = if (isPaused) Color(0xFFA5D6A7) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(
                                 onClick = { VmForegroundService.powerDown(context) },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -470,6 +493,14 @@ fun VmDisplayScreen(
                                         )
                                     }
                                     DropdownMenuItem(
+                                        text = { Text(if (isPaused) "Resume VM" else "Pause VM (Freeze)") },
+                                        onClick = {
+                                            if (isPaused) VmForegroundService.resumeVm(context)
+                                            else VmForegroundService.pauseVm(context)
+                                            showMoreMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Power Off (ACPI)") },
                                         onClick = {
                                             VmForegroundService.powerDown(context)
@@ -519,6 +550,36 @@ fun VmDisplayScreen(
                 .weight(1f)
                 .clipToBounds()
                 .onSizeChanged { canvasSize = it }
+                .pointerInput(fbSize) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (kotlin.math.abs(zoomChange - 1f) > 0.015f) {
+                                    zoomScale = (zoomScale * zoomChange).coerceIn(1f, 3f)
+                                    if (zoomScale <= 1.02f) {
+                                        zoomScale = 1f
+                                        panOffset = Offset.Zero
+                                    }
+                                } else if (zoomScale > 1.05f) {
+                                    val maxPanX = canvasSize.width * (zoomScale - 1f) / 2f
+                                    val maxPanY = canvasSize.height * (zoomScale - 1f) / 2f
+                                    panOffset = Offset(
+                                        (panOffset.x + panChange.x).coerceIn(-maxPanX, maxPanX),
+                                        (panOffset.y + panChange.y).coerceIn(-maxPanY, maxPanY)
+                                    )
+                                } else if (kotlin.math.abs(panChange.y) > 8f) {
+                                    val btn = if (panChange.y > 0f) 8 else 16
+                                    VmSessionBus.sendPointerClick(cursorX.roundToInt(), cursorY.roundToInt(), btn)
+                                }
+                                pressed.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
                 .pointerInput(trackpadMode, scaleMode, fbSize) {
                     detectTapGestures(
                         onTap = { pos ->
@@ -589,15 +650,16 @@ fun VmDisplayScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val fw = img.width.toFloat().coerceAtLeast(1f)
                     val fh = img.height.toFloat().coerceAtLeast(1f)
-                    val scale = if (scaleMode == DisplayScaleMode.FILL) {
+                    val baseScale = if (scaleMode == DisplayScaleMode.FILL) {
                         maxOf(size.width / fw, size.height / fh)
                     } else {
                         minOf(size.width / fw, size.height / fh)
                     }
+                    val scale = baseScale * zoomScale
                     val drawW = (fw * scale).roundToInt()
                     val drawH = (fh * scale).roundToInt()
-                    val offX = ((size.width - drawW) / 2f).roundToInt()
-                    val offY = ((size.height - drawH) / 2f).roundToInt()
+                    val offX = ((size.width - drawW) / 2f + panOffset.x).roundToInt()
+                    val offY = ((size.height - drawH) / 2f + panOffset.y).roundToInt()
 
                     drawImage(
                         image = img,
@@ -619,6 +681,22 @@ fun VmDisplayScreen(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp
                 )
+            }
+
+            if (zoomScale > 1.05f) {
+                OutlinedButton(
+                    onClick = {
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .height(30.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Text("Reset ${"%.1f".format(zoomScale)}x", fontSize = 11.sp, color = Color.White)
+                }
             }
         }
 

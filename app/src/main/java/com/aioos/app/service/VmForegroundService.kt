@@ -64,6 +64,9 @@ object VmSessionBus {
     private val _snapshotStatus = MutableStateFlow<String?>(null)
     val snapshotStatus: StateFlow<String?> = _snapshotStatus.asStateFlow()
 
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -77,6 +80,7 @@ object VmSessionBus {
     }
 
     fun setRunning(running: Boolean) { _isRunning.value = running }
+    fun setPaused(paused: Boolean) { _isPaused.value = paused }
     fun setConfig(config: VmLaunchConfig) { _activeConfig.value = config }
     fun setLastError(err: String?) { _lastError.value = err }
     fun setSnapshotStatus(status: String?) { _snapshotStatus.value = status }
@@ -144,6 +148,16 @@ class VmForegroundService : Service() {
                 sendMonitorCommand("system_powerdown")
                 return START_NOT_STICKY
             }
+            ACTION_PAUSE_VM -> {
+                sendMonitorCommand("stop")
+                VmSessionBus.setPaused(true)
+                return START_NOT_STICKY
+            }
+            ACTION_RESUME_VM -> {
+                sendMonitorCommand("cont")
+                VmSessionBus.setPaused(false)
+                return START_NOT_STICKY
+            }
             ACTION_SAVE_SNAPSHOT -> {
                 saveFastSnapshot("fastboot")
                 return START_NOT_STICKY
@@ -190,6 +204,7 @@ class VmForegroundService : Service() {
                     loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT)
                 )
                 VmSessionBus.setSnapshotStatus(null)
+                VmSessionBus.setPaused(false)
                 VmSessionBus.setConfig(cfg)
                 startForegroundCompat("${cfg.vmName} (${cfg.arch.name})")
                 startQemu(cfg)
@@ -225,11 +240,15 @@ class VmForegroundService : Service() {
         if (uriString.isNullOrEmpty()) return null
         return try {
             val uri = Uri.parse(uriString)
-            val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return null
+            val pfd = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+            } else {
+                contentResolver.openFileDescriptor(uri, "r")
+            } ?: return null
             openPfds.add(pfd)
             val fd = pfd.fd
             keepFds.add(fd)
-            VmSessionBus.appendLog("Opened $label SAF fd=$fd")
+            VmSessionBus.appendLog("Opened $label fd=$fd")
             "/proc/self/fd/$fd"
         } catch (t: Throwable) {
             VmSessionBus.appendLog("ERROR opening $label: ${t.message}")
@@ -594,6 +613,7 @@ class VmForegroundService : Service() {
         runnerJob = null
         closeOpenPfds()
         vncClient.reset()
+        VmSessionBus.setPaused(false)
         VmSessionBus.setRunning(false)
         VmSessionBus.appendLog("QEMU stopped by user.")
     }
@@ -621,6 +641,8 @@ class VmForegroundService : Service() {
         const val ACTION_START = "com.aioos.app.ACTION_START_VM"
         const val ACTION_STOP = "com.aioos.app.ACTION_STOP_VM"
         const val ACTION_POWERDOWN = "com.aioos.app.ACTION_POWERDOWN_VM"
+        const val ACTION_PAUSE_VM = "com.aioos.app.ACTION_PAUSE_VM"
+        const val ACTION_RESUME_VM = "com.aioos.app.ACTION_RESUME_VM"
         const val ACTION_SAVE_SNAPSHOT = "com.aioos.app.ACTION_SAVE_SNAPSHOT"
         const val EXTRA_VM_ID = "extra_vm_id"
         const val EXTRA_VM_NAME = "extra_vm_name"
@@ -668,6 +690,20 @@ class VmForegroundService : Service() {
                 putExtra(EXTRA_LOAD_SNAPSHOT, config.loadSnapshot)
             }
             context.startForegroundService(intent)
+        }
+
+        fun pauseVm(context: Context) {
+            val intent = Intent(context, VmForegroundService::class.java).apply {
+                action = ACTION_PAUSE_VM
+            }
+            context.startService(intent)
+        }
+
+        fun resumeVm(context: Context) {
+            val intent = Intent(context, VmForegroundService::class.java).apply {
+                action = ACTION_RESUME_VM
+            }
+            context.startService(intent)
         }
 
         fun saveFastSnapshot(context: Context) {

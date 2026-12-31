@@ -151,14 +151,20 @@ fun NewVmWizardScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             Text(
-                text = "New VM Wizard (Step $step/3)",
-                style = MaterialTheme.typography.headlineSmall
+                text = "New VM Wizard ($step/3)",
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
             )
-            OutlinedButton(onClick = onCancel) {
-                Text("Cancel")
+            OutlinedButton(
+                onClick = onCancel,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text("Cancel", maxLines = 1, softWrap = false)
             }
         }
 
@@ -249,13 +255,99 @@ fun NewVmWizardScreen(
             }
 
             2 -> {
-                Text("2. Pick Windows ISO & Inspect", style = MaterialTheme.typography.titleMedium)
+                var showLinuxCatalog by remember { mutableStateOf(selectedProfile.family == com.aioos.app.vm.OsFamily.LINUX) }
+                var isDownloadingIso by remember { mutableStateOf(false) }
+                var dlProgress by remember { mutableFloatStateOf(0f) }
+                var dlText by remember { mutableStateOf<String?>(null) }
+                var dlJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+                Text("2. Pick OS ISO & Inspect", style = MaterialTheme.typography.titleMedium)
 
                 Button(
                     onClick = { isoPicker.launch(arrayOf("*/*")) },
+                    enabled = !isDownloadingIso,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isoUri == null) "Pick Windows ISO (SAF, >4 GB OK)" else "Change ISO")
+                    Text(if (isoUri == null) "Pick OS ISO (SAF, >4 GB OK)" else "Change ISO")
+                }
+
+                OutlinedButton(
+                    onClick = { showLinuxCatalog = !showLinuxCatalog },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (showLinuxCatalog) "Hide Official Linux ISO Downloader" else "Download Official Linux ISO (1-Tap)")
+                }
+
+                if (showLinuxCatalog) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Official Linux ISOs (Direct Mirror)", style = MaterialTheme.typography.titleSmall)
+                            com.aioos.app.vm.LinuxIsoCatalog.entries.forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(entry.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text("${entry.version} • ${entry.approxSizeLabel}", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            isDownloadingIso = true
+                                            dlProgress = 0f
+                                            dlText = "Connecting to ${entry.name}..."
+                                            dlJob = scope.launch {
+                                                com.aioos.app.vm.IsoDownloader.download(context, entry) { done, total ->
+                                                    if (total > 0) {
+                                                        dlProgress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                                        dlText = "${entry.name}: ${done / (1024 * 1024)} / ${total / (1024 * 1024)} MB (${(dlProgress * 100).toInt()}%)"
+                                                    } else {
+                                                        dlText = "${entry.name}: ${done / (1024 * 1024)} MB downloaded..."
+                                                    }
+                                                }.fold(
+                                                    onSuccess = { file ->
+                                                        isDownloadingIso = false
+                                                        dlText = "Downloaded: ${file.name}"
+                                                        val downloadedUri = Uri.fromFile(file)
+                                                        isoUri = downloadedUri
+                                                        actualSha256 = null
+                                                        isInspecting = true
+                                                        val report = IsoInspector.inspect(context, downloadedUri)
+                                                        isoReport = report
+                                                        isInspecting = false
+                                                        applyProfile(WindowsProfiles.byId(entry.profileId))
+                                                    },
+                                                    onFailure = { err ->
+                                                        isDownloadingIso = false
+                                                        dlText = "Download failed: ${err.message}"
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        enabled = !isDownloadingIso,
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Download", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                            if (isDownloadingIso) {
+                                LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.fillMaxWidth())
+                                OutlinedButton(onClick = {
+                                    dlJob?.cancel()
+                                    isDownloadingIso = false
+                                    dlText = "Download canceled."
+                                }) { Text("Cancel Download", fontSize = 11.sp) }
+                            }
+                            dlText?.let {
+                                Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
                 }
 
                 if (selectedProfile.requiresBootFloppyHint || floppyUri != null) {
