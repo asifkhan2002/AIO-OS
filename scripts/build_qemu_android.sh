@@ -163,10 +163,22 @@ if [[ ! -d "${SRC_DIR}/qemu-${QEMU_VER}" ]]; then
     tar -xf "${SRC_DIR}/qemu.tar.xz" -C "${SRC_DIR}"
 fi
 
+mkdir -p "${WORK_DIR}/bin"
+ln -sf "${CC}"     "${WORK_DIR}/bin/${TARGET_TRIPLE}-gcc"
+ln -sf "${CXX}"    "${WORK_DIR}/bin/${TARGET_TRIPLE}-g++"
+ln -sf "${AR}"     "${WORK_DIR}/bin/${TARGET_TRIPLE}-ar"
+ln -sf "${RANLIB}" "${WORK_DIR}/bin/${TARGET_TRIPLE}-ranlib"
+ln -sf "${STRIP}"  "${WORK_DIR}/bin/${TARGET_TRIPLE}-strip"
+ln -sf "${NM}"     "${WORK_DIR}/bin/${TARGET_TRIPLE}-nm"
+ln -sf "${OBJCOPY}" "${WORK_DIR}/bin/${TARGET_TRIPLE}-objcopy"
+ln -sf "$(command -v pkg-config)" "${WORK_DIR}/bin/${TARGET_TRIPLE}-pkg-config"
+export PATH="${WORK_DIR}/bin:${PATH}"
+
 rm -rf "${WORK_DIR}/build-qemu"
 mkdir -p "${WORK_DIR}/build-qemu"
 pushd "${WORK_DIR}/build-qemu" >/dev/null
 "${SRC_DIR}/qemu-${QEMU_VER}/configure" \
+    --cross-prefix="${TARGET_TRIPLE}-" \
     --cc="${CC}" \
     --cxx="${CXX}" \
     --target-list="i386-softmmu,x86_64-softmmu,aarch64-softmmu" \
