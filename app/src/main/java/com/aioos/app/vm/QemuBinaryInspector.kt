@@ -50,20 +50,30 @@ object QemuBinaryInspector {
 
     fun extractBiosAssets(context: Context): File {
         val biosDir = File(context.filesDir, "qemu-bios")
-        if (!biosDir.exists()) {
-            biosDir.mkdirs()
+        extractAssetDir(context, "qemu-bios", biosDir)
+        return biosDir
+    }
+
+    private fun extractAssetDir(context: Context, assetPath: String, targetDir: File) {
+        if (!targetDir.exists()) {
+            targetDir.mkdirs()
         }
-        val assetFiles = context.assets.list("qemu-bios") ?: emptyArray()
-        for (fileName in assetFiles) {
-            val outFile = File(biosDir, fileName)
-            if (!outFile.exists() || outFile.length() == 0L) {
-                context.assets.open("qemu-bios/$fileName").use { input ->
-                    outFile.outputStream().use { output ->
-                        input.copyTo(output)
+        val entries = context.assets.list(assetPath) ?: return
+        for (entry in entries) {
+            val childAsset = "$assetPath/$entry"
+            val subEntries = context.assets.list(childAsset)
+            if (!subEntries.isNullOrEmpty()) {
+                extractAssetDir(context, childAsset, File(targetDir, entry))
+            } else {
+                val outFile = File(targetDir, entry)
+                if (!outFile.exists() || outFile.length() == 0L) {
+                    context.assets.open(childAsset).use { input ->
+                        outFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
                     }
                 }
             }
         }
-        return biosDir
     }
 }

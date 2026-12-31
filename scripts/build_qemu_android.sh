@@ -247,5 +247,8 @@ for fw in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios-cirrus.bin efi-e1000
     fi
 done
 
+mkdir -p "${BIOS_DIR}/keymaps"
+cp -r "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/keymaps/." "${BIOS_DIR}/keymaps/"
+
 echo "Done! QEMU binaries placed in ${JNILIBS_DIR}:"
 ls -lh "${JNILIBS_DIR}"
