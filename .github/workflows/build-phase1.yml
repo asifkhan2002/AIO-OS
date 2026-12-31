@@ -1,4 +1,4 @@
-name: Build AIO OS Phase 1 APK
+name: Build AIO OS (Debug + Signed Release APK)
 
 on:
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang lld meson ninja-build pkg-config \
-            python3 bison flex libglib2.0-dev curl xz-utils unzip
+            python3 bison flex libglib2.0-dev curl xz-utils bzip2 unzip
 
       - name: Setup Android NDK
         if: steps.cache-qemu.outputs.cache-hit != 'true'
@@ -64,10 +64,31 @@ jobs:
           set -o pipefail
           ./scripts/build_qemu_android.sh 2>&1 | tee /tmp/build.log
 
-      - name: Build Debug APK
+      - name: Ensure EDK2 UEFI firmware in assets
         run: |
+          mkdir -p app/src/main/assets/qemu-bios
+          for edk in edk2-x86_64-code.fd edk2-i386-vars.fd edk2-aarch64-code.fd; do
+            if [ ! -f "app/src/main/assets/qemu-bios/${edk}" ]; then
+              curl -fL -o "/tmp/${edk}.bz2" \
+                "https://raw.githubusercontent.com/qemu/qemu/v9.1.2/pc-bios/${edk}.bz2"
+              bzip2 -dkc "/tmp/${edk}.bz2" > "app/src/main/assets/qemu-bios/${edk}"
+            fi
+          done
+
+      - name: Build Debug & Signed Release APKs
+        env:
+          AIO_OS_KEYSTORE_PATH: /tmp/aioos-release.jks
+          AIO_OS_KEYSTORE_PASSWORD: aioos-ci-release-pass
+          AIO_OS_KEY_ALIAS: aioos
+          AIO_OS_KEY_PASSWORD: aioos-ci-release-pass
+        run: |
+          rm -f /tmp/aioos-release.jks
+          keytool -genkeypair -v -keystore /tmp/aioos-release.jks \
+            -alias aioos -keyalg RSA -keysize 2048 -validity 3650 \
+            -storepass aioos-ci-release-pass -keypass aioos-ci-release-pass \
+            -dname "CN=AIO OS, OU=OpenSource, O=AIO OS, L=Unknown, S=Unknown, C=IN"
           set -o pipefail
-          gradle assembleDebug --no-daemon 2>&1 | tee /tmp/build.log
+          gradle assembleDebug assembleRelease --no-daemon 2>&1 | tee /tmp/build.log
 
       - name: Report build failure details
         if: failure()
@@ -81,12 +102,18 @@ jobs:
           ${BODY}
           \`\`\`" || true
 
-      - name: Verify QEMU binaries inside APK
+      - name: Verify QEMU, JNI, UEFI, and Source Zip inside Release APK
         run: |
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "libqemu|qemu-bios"
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -E "libqemu|libaioos_native|qemu-bios|edk2|AIO_OS_src.zip"
 
-      - name: Upload APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: aio-os-phase1-debug
+          name: aio-os-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aio-os-release-signed
+          path: app/build/outputs/apk/release/app-release.apk

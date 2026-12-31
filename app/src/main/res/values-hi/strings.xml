@@ -1,6 +1,22 @@
 <resources>
     <string name="app_name">AIO OS</string>
-    <string name="phase1_subtitle">चरण 1: QEMU nativeLibraryDir बूट सत्यापन</string>
-    <string name="start_vm">QEMU बूट परीक्षण शुरू करें</string>
+    <string name="new_vm">+ नया VM</string>
+    <string name="tab_vms">VMs</string>
+    <string name="tab_logs">लॉग्स</string>
+    <string name="tab_settings">सेटिंग्स</string>
+    <string name="tab_about">परिचय और लाइसेंस</string>
+    <string name="start_vm">शुरू करें</string>
     <string name="stop_vm">QEMU रोकें</string>
+    <string name="copy_logs">लॉग्स कॉपी करें</string>
+    <string name="export_logs">लॉग्स एक्सपोर्ट करें</string>
+    <string name="download_source">सोर्स कोड डाउनलोड करें</string>
+    <string name="language_label">ऐप भाषा (UI Language)</string>
+    <string name="lang_system">सिस्टम डिफ़ॉल्ट</string>
+    <string name="lang_en">English</string>
+    <string name="lang_hi">हिन्दी (Hindi)</string>
+    <string name="no_vms_title">अभी कोई वर्चुअल मशीन नहीं है</string>
+    <string name="no_vms_desc">Windows ISO (95 से 11) चुनने, जांचने, qcow2 डिस्क बनाने और बूट करने के लिए \'+ नया VM\' दबाएं।</string>
+    <string name="quick_boot_test">त्वरित QEMU BIOS बूट परीक्षण (बिना डिस्क)</string>
+    <string name="legal_title">कानूनी जानकारी और लाइसेंस</string>
+    <string name="legal_body">AIO OS में QEMU (GPLv2) और SeaBIOS/VGABIOS/EDK2 फ़र्मवेयर शामिल हैं। कोई भी Windows फ़ाइल, ISO या उत्पाद कुंजी शामिल नहीं है। उपयोगकर्ता अपना स्वयं का Windows ISO और लाइसेंस उपयोग करते हैं।</string>
 </resources>

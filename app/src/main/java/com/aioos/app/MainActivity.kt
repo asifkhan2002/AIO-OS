@@ -1,5 +1,6 @@
 package com.aioos.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,16 +20,21 @@ import com.aioos.app.service.VmSessionBus
 import com.aioos.app.ui.HomeScreen
 import com.aioos.app.ui.NewVmWizardScreen
 import com.aioos.app.ui.VmDisplayScreen
+import com.aioos.app.vm.LocaleHelper
 
 private enum class AppRoute { HOME, NEW_VM, DISPLAY }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AioOsRoot()
+                    AioOsRoot(onRecreateActivity = { recreate() })
                 }
             }
         }
@@ -36,7 +42,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AioOsRoot() {
+fun AioOsRoot(onRecreateActivity: () -> Unit) {
     val context = LocalContext.current
     val isRunning by VmSessionBus.isRunning.collectAsState()
     var route by remember { mutableStateOf(AppRoute.HOME) }
@@ -60,14 +66,16 @@ fun AioOsRoot() {
             } else {
                 HomeScreen(
                     onNewVm = { route = AppRoute.NEW_VM },
-                    onOpenDisplay = { route = AppRoute.DISPLAY }
+                    onOpenDisplay = { route = AppRoute.DISPLAY },
+                    onLanguageChanged = onRecreateActivity
                 )
             }
         }
         AppRoute.HOME -> {
             HomeScreen(
                 onNewVm = { route = AppRoute.NEW_VM },
-                onOpenDisplay = { route = AppRoute.DISPLAY }
+                onOpenDisplay = { route = AppRoute.DISPLAY },
+                onLanguageChanged = onRecreateActivity
             )
         }
     }

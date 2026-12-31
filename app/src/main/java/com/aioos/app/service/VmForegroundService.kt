@@ -150,6 +150,12 @@ class VmForegroundService : Service() {
                         AudioDevice.valueOf(intent.getStringExtra(EXTRA_AUDIO) ?: AudioDevice.AC97.name)
                     }.getOrDefault(AudioDevice.AC97),
                     vgaDevice = intent.getStringExtra(EXTRA_VGA) ?: "std",
+                    firmware = runCatching {
+                        com.aioos.app.vm.FirmwareType.valueOf(
+                            intent.getStringExtra(EXTRA_FIRMWARE) ?: com.aioos.app.vm.FirmwareType.BIOS.name
+                        )
+                    }.getOrDefault(com.aioos.app.vm.FirmwareType.BIOS),
+                    requiresTpm = intent.getBooleanExtra(EXTRA_REQUIRES_TPM, false),
                     diskInterface = runCatching {
                         DiskInterface.valueOf(intent.getStringExtra(EXTRA_DISK_IF) ?: DiskInterface.IDE.name)
                     }.getOrDefault(DiskInterface.IDE),
@@ -267,10 +273,56 @@ class VmForegroundService : Service() {
                         add("-M"); add("virt")
                         add("-cpu"); add("cortex-a72")
                         add("-device"); add("ramfb")
+                        if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
+                            val codeFd = File(biosDir, "edk2-aarch64-code.fd")
+                            if (codeFd.exists()) {
+                                add("-drive"); add("if=pflash,format=raw,readonly=on,file=${codeFd.absolutePath}")
+                            } else {
+                                VmSessionBus.appendLog("WARNING: edk2-aarch64-code.fd not found in qemu-bios.")
+                            }
+                        }
                     } else {
                         add("-M"); add(cfg.machineType)
                         add("-cpu"); add(cfg.cpuModel)
                         add("-vga"); add(cfg.vgaDevice)
+                        if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
+                            val codeFd = File(biosDir, "edk2-x86_64-code.fd")
+                            val varsTemplate = File(biosDir, "edk2-i386-vars.fd")
+                            if (codeFd.exists() && varsTemplate.exists()) {
+                                val vmVars = File(File(cfg.diskPath ?: cacheDir.absolutePath).parentFile ?: cacheDir, "ovmf_vars.fd")
+                                if (!vmVars.exists()) varsTemplate.copyTo(vmVars)
+                                add("-drive"); add("if=pflash,format=raw,readonly=on,file=${codeFd.absolutePath}")
+                                add("-drive"); add("if=pflash,format=raw,file=${vmVars.absolutePath}")
+                            } else {
+                                VmSessionBus.appendLog("WARNING: EDK2 UEFI firmware missing; falling back to SeaBIOS.")
+                            }
+                        }
+                    }
+
+                    if (cfg.requiresTpm) {
+                        val swtpmBin = File(applicationInfo.nativeLibraryDir, "libswtpm.so")
+                        if (swtpmBin.exists() && swtpmBin.canExecute()) {
+                            val tpmSock = File(cacheDir, "aio_tpm.sock")
+                            if (tpmSock.exists()) tpmSock.delete()
+                            val tpmStateDir = File(File(cfg.diskPath ?: cacheDir.absolutePath).parentFile ?: cacheDir, "tpm").apply { mkdirs() }
+                            val tpmArgs = arrayOf(
+                                swtpmBin.absolutePath, "socket",
+                                "--tpmstate", "dir=${tpmStateDir.absolutePath}",
+                                "--ctrl", "type=unixio,path=${tpmSock.absolutePath}",
+                                "--tpm2"
+                            )
+                            val tpmRes = NativeFdHelper.spawnWithFds(tpmArgs, applicationInfo.nativeLibraryDir, IntArray(0))
+                            if (tpmRes[0] > 0) {
+                                add("-chardev"); add("socket,id=chrtpm,path=${tpmSock.absolutePath}")
+                                add("-tpmdev"); add("emulator,id=tpm0,chardev=chrtpm")
+                                add("-device"); add(if (cfg.arch == QemuArch.AARCH64) "tpm-tis-device,tpmdev=tpm0" else "tpm-tis,tpmdev=tpm0")
+                                VmSessionBus.appendLog("Started swtpm TPM 2.0 emulator (pid=${tpmRes[0]})")
+                            } else {
+                                VmSessionBus.appendLog("WARNING: swtpm failed to start (errno=${tpmRes[1]})")
+                            }
+                        } else {
+                            VmSessionBus.appendLog("WARNING: libswtpm.so not bundled; Windows 11 TPM 2.0 check will fail without swtpm.")
+                        }
                     }
 
                     if (useAhci) {
@@ -463,6 +515,8 @@ class VmForegroundService : Service() {
         const val EXTRA_NIC = "extra_nic"
         const val EXTRA_AUDIO = "extra_audio"
         const val EXTRA_VGA = "extra_vga"
+        const val EXTRA_FIRMWARE = "extra_firmware"
+        const val EXTRA_REQUIRES_TPM = "extra_requires_tpm"
         const val EXTRA_DISK_IF = "extra_disk_if"
         const val EXTRA_DISK_PATH = "extra_disk_path"
         const val EXTRA_ISO_URI = "extra_iso_uri"
@@ -483,6 +537,8 @@ class VmForegroundService : Service() {
                 putExtra(EXTRA_NIC, config.nic.name)
                 putExtra(EXTRA_AUDIO, config.audio.name)
                 putExtra(EXTRA_VGA, config.vgaDevice)
+                putExtra(EXTRA_FIRMWARE, config.firmware.name)
+                putExtra(EXTRA_REQUIRES_TPM, config.requiresTpm)
                 putExtra(EXTRA_DISK_IF, config.diskInterface.name)
                 putExtra(EXTRA_DISK_PATH, config.diskPath)
                 putExtra(EXTRA_ISO_URI, config.isoUri)

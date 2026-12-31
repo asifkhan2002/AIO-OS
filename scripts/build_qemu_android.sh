@@ -247,6 +247,14 @@ for fw in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios-cirrus.bin efi-e1000
     fi
 done
 
+for edk in edk2-x86_64-code.fd edk2-i386-vars.fd edk2-aarch64-code.fd; do
+    if [[ -f "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${edk}" ]]; then
+        cp "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${edk}" "${BIOS_DIR}/"
+    elif [[ -f "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${edk}.bz2" ]]; then
+        bzip2 -dkc "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${edk}.bz2" > "${BIOS_DIR}/${edk}"
+    fi
+done
+
 mkdir -p "${BIOS_DIR}/keymaps"
 cp -r "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/keymaps/." "${BIOS_DIR}/keymaps/"
 

@@ -4,6 +4,38 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val generatedSourceAssetsDir = layout.buildDirectory.dir("generated/sourceZipAssets")
+
+val generateSourceZip by tasks.registering(Zip::class) {
+    archiveFileName.set("AIO_OS_src.zip")
+    destinationDirectory.set(generatedSourceAssetsDir)
+
+    from(rootProject.layout.projectDirectory) {
+        include(
+            "app/src/**",
+            "scripts/**",
+            "build.gradle.kts",
+            "settings.gradle.kts",
+            "gradle.properties",
+            "README.md",
+            "LICENSE",
+            "app/build.gradle.kts",
+            "app/proguard-rules.pro"
+        )
+        exclude(
+            "**/jniLibs/**/*.so",
+            "**/assets/**/*.fd",
+            "**/assets/AIO_OS_src.zip",
+            "**/*.keystore",
+            "**/*.jks",
+            "**/local.properties",
+            "**/.git/**",
+            "**/build/**",
+            "**/.qemu-build/**"
+        )
+    }
+}
+
 android {
     namespace = "com.aioos.app"
     compileSdk = 35
@@ -13,10 +45,26 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionName = "1.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("AIO_OS_KEYSTORE_PATH")
+                ?: project.findProperty("AIO_OS_KEYSTORE_PATH")?.toString()
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("AIO_OS_KEYSTORE_PASSWORD")
+                    ?: project.findProperty("AIO_OS_KEYSTORE_PASSWORD")?.toString() ?: ""
+                keyAlias = System.getenv("AIO_OS_KEY_ALIAS")
+                    ?: project.findProperty("AIO_OS_KEY_ALIAS")?.toString() ?: "aioos"
+                keyPassword = System.getenv("AIO_OS_KEY_PASSWORD")
+                    ?: project.findProperty("AIO_OS_KEY_PASSWORD")?.toString() ?: ""
+            }
         }
     }
 
@@ -27,6 +75,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val relSigning = signingConfigs.findByName("release")
+            if (relSigning?.storeFile != null) {
+                signingConfig = relSigning
+            }
         }
     }
 
@@ -49,6 +101,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(generatedSourceAssetsDir)
+        }
+    }
+
     packaging {
         jniLibs {
             // Required on Android 10+ so QEMU binaries packaged as lib*.so
@@ -56,6 +114,10 @@ android {
             useLegacyPackaging = true
         }
     }
+}
+
+tasks.named("preBuild") {
+    dependsOn(generateSourceZip)
 }
 
 dependencies {

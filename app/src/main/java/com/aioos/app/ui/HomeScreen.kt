@@ -51,6 +51,8 @@ import com.aioos.app.service.VmForegroundService
 import com.aioos.app.service.VmSessionBus
 import com.aioos.app.vm.BootTarget
 import com.aioos.app.vm.DeviceSpecs
+import com.aioos.app.vm.DownloadsExporter
+import com.aioos.app.vm.LocaleHelper
 import com.aioos.app.vm.QemuBinaryInspector
 import com.aioos.app.vm.QemuImgRunner
 import com.aioos.app.vm.VmLaunchConfig
@@ -63,7 +65,8 @@ import java.io.File
 @Composable
 fun HomeScreen(
     onNewVm: () -> Unit,
-    onOpenDisplay: () -> Unit
+    onOpenDisplay: () -> Unit,
+    onLanguageChanged: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,6 +77,7 @@ fun HomeScreen(
     val binaries = remember { QemuBinaryInspector.inspectAll(context) }
     val kvmAvailable = remember { QemuBinaryInspector.isKvmAvailable() }
     val hwInfo = remember { DeviceSpecs.inspect(context) }
+    var currentLang by remember { mutableStateOf(LocaleHelper.getLanguage(context)) }
 
     val isRunning by VmSessionBus.isRunning.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
@@ -85,6 +89,7 @@ fun HomeScreen(
     var snapshotOutput by remember { mutableStateOf("") }
     var snapshotName by remember { mutableStateOf("snap1") }
     var deleteCandidate by remember { mutableStateOf<VmSpec?>(null) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) {
@@ -115,7 +120,7 @@ fun HomeScreen(
                 )
             }
             Button(onClick = onNewVm) {
-                Text("+ New VM")
+                Text(stringResource(R.string.new_vm))
             }
         }
 
@@ -147,9 +152,10 @@ fun HomeScreen(
         }
 
         TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("VMs (${vms.size})") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Logs") })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("About & Licenses") })
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${stringResource(R.string.tab_vms)} (${vms.size})", fontSize = 12.sp) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.tab_logs), fontSize = 12.sp) })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.tab_settings), fontSize = 12.sp) })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.tab_about), fontSize = 12.sp) })
         }
 
         when (selectedTab) {
@@ -160,9 +166,9 @@ fun HomeScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("No Virtual Machines yet", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.no_vms_title), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Tap '+ New VM' to pick a Windows ISO (95 through 11), inspect it, create a qcow2 disk, and boot.",
+                                stringResource(R.string.no_vms_desc),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedButton(
@@ -172,7 +178,7 @@ fun HomeScreen(
                                 },
                                 enabled = !isRunning
                             ) {
-                                Text("Quick QEMU BIOS Boot Test (No Disk)")
+                                Text(stringResource(R.string.quick_boot_test))
                             }
                         }
                     }
@@ -201,7 +207,7 @@ fun HomeScreen(
                                     }
                                     Text(
                                         "${vm.arch.name} | ${vm.ramMb} MB RAM | ${vm.cpuCores} CPU | " +
-                                            "${vm.diskSizeGb} GB (${vm.diskInterface.label}) | ${vm.nic.name}",
+                                            "${vm.diskSizeGb} GB (${vm.diskInterface.label}) | ${vm.firmware.name} | ${vm.nic.name}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     vm.isoName?.let {
@@ -234,7 +240,7 @@ fun HomeScreen(
                                             enabled = !isRunning,
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("Start")
+                                            Text(stringResource(R.string.start_vm))
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -282,12 +288,31 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("QEMU / VNC Logs", style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(
-                        onClick = { clipboard.setText(AnnotatedString(logs.joinToString("\n"))) },
-                        enabled = logs.isNotEmpty()
-                    ) {
-                        Text("Copy Logs", fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { clipboard.setText(AnnotatedString(logs.joinToString("\n"))) },
+                            enabled = logs.isNotEmpty()
+                        ) {
+                            Text(stringResource(R.string.copy_logs), fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val res = DownloadsExporter.exportLogs(context, logs)
+                                    exportStatus = res.fold(
+                                        onSuccess = { "Saved to $it" },
+                                        onFailure = { "Export failed: ${it.message}" }
+                                    )
+                                }
+                            },
+                            enabled = logs.isNotEmpty()
+                        ) {
+                            Text(stringResource(R.string.export_logs), fontSize = 11.sp)
+                        }
                     }
+                }
+                exportStatus?.let {
+                    Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                 }
                 LazyColumn(
                     state = logListState,
@@ -312,6 +337,71 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(stringResource(R.string.language_label), style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "system" to stringResource(R.string.lang_system),
+                                    "en" to stringResource(R.string.lang_en),
+                                    "hi" to stringResource(R.string.lang_hi)
+                                ).forEach { (code, label) ->
+                                    FilterChip(
+                                        selected = currentLang == code,
+                                        onClick = {
+                                            if (currentLang != code) {
+                                                currentLang = code
+                                                LocaleHelper.setLanguage(context, code)
+                                                onLanguageChanged()
+                                            }
+                                        },
+                                        label = { Text(label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("GPLv2 Source Code", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Save AIO_OS_src.zip (generated from build sources excluding keys/secrets) to your Downloads folder.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(onClick = {
+                                scope.launch {
+                                    exportStatus = "Exporting AIO_OS_src.zip..."
+                                    val res = DownloadsExporter.exportSourceZip(context)
+                                    exportStatus = res.fold(
+                                        onSuccess = { "Saved to $it" },
+                                        onFailure = { "Export failed: ${it.message}" }
+                                    )
+                                }
+                            }) {
+                                Text(stringResource(R.string.download_source))
+                            }
+                            exportStatus?.let {
+                                Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            3 -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -329,13 +419,29 @@ fun HomeScreen(
                         }
                     }
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Legal & Licenses", style = MaterialTheme.typography.titleSmall)
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(stringResource(R.string.legal_title), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "AIO OS bundles QEMU (GPLv2) and SeaBIOS/VGABIOS firmware. " +
-                                    "No Windows OS files or product keys are bundled. Users bring their own Windows ISO and license.",
+                                stringResource(R.string.legal_body),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val res = DownloadsExporter.exportSourceZip(context)
+                                    exportStatus = res.fold(
+                                        onSuccess = { "Saved to $it" },
+                                        onFailure = { "Export failed: ${it.message}" }
+                                    )
+                                }
+                            }) {
+                                Text(stringResource(R.string.download_source))
+                            }
+                            exportStatus?.let {
+                                Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
