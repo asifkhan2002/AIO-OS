@@ -64,16 +64,6 @@ jobs:
           set -o pipefail
           ./scripts/build_qemu_android.sh 2>&1 | tee /tmp/build.log
 
-      - name: Ensure QEMU keymaps in assets
-        run: |
-          mkdir -p app/src/main/assets/qemu-bios/keymaps
-          for km in en-us common modifiers; do
-            if [ ! -f "app/src/main/assets/qemu-bios/keymaps/${km}" ]; then
-              curl -fL -o "app/src/main/assets/qemu-bios/keymaps/${km}" \
-                "https://raw.githubusercontent.com/qemu/qemu/v9.1.2/pc-bios/keymaps/${km}"
-            fi
-          done
-
       - name: Build Debug APK
         run: |
           set -o pipefail
