@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       issues: write
     steps:
       - uses: actions/checkout@v4
@@ -75,18 +75,26 @@ jobs:
             fi
           done
 
+      - name: Cache release signing keystore
+        uses: actions/cache@v4
+        with:
+          path: /tmp/aioos-signing
+          key: aioos-release-keystore-v1
+
       - name: Build Debug & Signed Release APKs
         env:
-          AIO_OS_KEYSTORE_PATH: /tmp/aioos-release.jks
+          AIO_OS_KEYSTORE_PATH: /tmp/aioos-signing/aioos-release.jks
           AIO_OS_KEYSTORE_PASSWORD: aioos-ci-release-pass
           AIO_OS_KEY_ALIAS: aioos
           AIO_OS_KEY_PASSWORD: aioos-ci-release-pass
         run: |
-          rm -f /tmp/aioos-release.jks
-          keytool -genkeypair -v -keystore /tmp/aioos-release.jks \
-            -alias aioos -keyalg RSA -keysize 2048 -validity 3650 \
-            -storepass aioos-ci-release-pass -keypass aioos-ci-release-pass \
-            -dname "CN=AIO OS, OU=OpenSource, O=AIO OS, L=Unknown, S=Unknown, C=IN"
+          mkdir -p /tmp/aioos-signing
+          if [ ! -f /tmp/aioos-signing/aioos-release.jks ]; then
+            keytool -genkeypair -v -keystore /tmp/aioos-signing/aioos-release.jks \
+              -alias aioos -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass aioos-ci-release-pass -keypass aioos-ci-release-pass \
+              -dname "CN=AIO OS, OU=OpenSource, O=AIO OS, L=Unknown, S=Unknown, C=IN"
+          fi
           set -o pipefail
           gradle assembleDebug assembleRelease --no-daemon 2>&1 | tee /tmp/build.log
 
@@ -104,7 +112,19 @@ jobs:
 
       - name: Verify QEMU, JNI, UEFI, and Source Zip inside Release APK
         run: |
-          unzip -l app/build/outputs/apk/release/app-release.apk | grep -E "libqemu|libaioos_native|qemu-bios|edk2|AIO_OS_src.zip"
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -E "libqemu|libaioos_native|libfd_shim|qemu-bios|edk2|AIO_OS_src.zip"
+
+      - name: Publish GitHub Release for In-App Auto-Update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          cp app/build/outputs/apk/release/app-release.apk "/tmp/AIO-OS-${TAG}.apk"
+          gh release create "${TAG}" "/tmp/AIO-OS-${TAG}.apk" \
+            -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "AIO OS ${TAG}" \
+            --notes "Automated release ${TAG} (Run ${{ github.run_id }}). Includes in-app auto-updater, QEMU 9.1.2, EDK2 UEFI, libfd_shim, and multi-thread TCG." || true
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

@@ -44,8 +44,9 @@ android {
         applicationId = "com.aioos.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = runNum
+        versionName = "1.0.$runNum"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -93,6 +94,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     externalNativeBuild {

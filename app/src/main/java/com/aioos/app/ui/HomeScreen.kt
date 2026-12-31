@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,15 +48,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aioos.app.BuildConfig
 import com.aioos.app.R
 import com.aioos.app.service.VmForegroundService
 import com.aioos.app.service.VmSessionBus
+import com.aioos.app.vm.AppUpdateInfo
 import com.aioos.app.vm.BootTarget
 import com.aioos.app.vm.DeviceSpecs
 import com.aioos.app.vm.DownloadsExporter
 import com.aioos.app.vm.LocaleHelper
 import com.aioos.app.vm.QemuBinaryInspector
 import com.aioos.app.vm.QemuImgRunner
+import com.aioos.app.vm.UpdateChecker
 import com.aioos.app.vm.VmLaunchConfig
 import com.aioos.app.vm.VmRepository
 import com.aioos.app.vm.VmSpec
@@ -91,6 +96,19 @@ fun HomeScreen(
     var snapshotName by remember { mutableStateOf("snap1") }
     var deleteCandidate by remember { mutableStateOf<VmSpec?>(null) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableFloatStateOf(0f) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        UpdateChecker.checkForUpdate().onSuccess { info ->
+            if (info != null) {
+                availableUpdate = info
+            }
+        }
+    }
 
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) {
@@ -433,6 +451,42 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("App Updates (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Automatically check GitHub Releases and download/install updates in-app.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(onClick = {
+                                scope.launch {
+                                    updateStatusText = "Checking for updates..."
+                                    UpdateChecker.checkForUpdate().fold(
+                                        onSuccess = { info ->
+                                            if (info != null) {
+                                                availableUpdate = info
+                                                updateStatusText = "Update available: v${info.latestVersion}"
+                                            } else {
+                                                updateStatusText = "You are on the latest version (v${BuildConfig.VERSION_NAME})."
+                                            }
+                                        },
+                                        onFailure = {
+                                            updateStatusText = "Check failed: ${it.message}"
+                                        }
+                                    )
+                                }
+                            }) {
+                                Text("Check for Updates")
+                            }
+                            updateStatusText?.let {
+                                Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -543,6 +597,71 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // In-App Auto-Update Dialog
+    availableUpdate?.let { upd ->
+        AlertDialog(
+            onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
+            title = { Text("Update Available (v${upd.latestVersion})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Current: v${upd.currentVersion} → New: v${upd.latestVersion}" +
+                            if (upd.apkSizeBytes > 0) " (${upd.apkSizeBytes / (1024 * 1024)} MB)" else "",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        upd.releaseNotes.take(400),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (isDownloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Downloading: ${(updateProgress * 100).toInt()}%",
+                            fontSize = 12.sp
+                        )
+                    }
+                    updateStatusText?.let {
+                        Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        isDownloadingUpdate = true
+                        updateProgress = 0f
+                        updateStatusText = null
+                        scope.launch {
+                            val res = UpdateChecker.downloadAndInstall(context, upd) { p ->
+                                updateProgress = p
+                            }
+                            isDownloadingUpdate = false
+                            res.fold(
+                                onSuccess = {
+                                    updateStatusText = "Ready to install. Follow the Android installer prompt."
+                                },
+                                onFailure = {
+                                    updateStatusText = "Update failed: ${it.message}"
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isDownloadingUpdate
+                ) {
+                    Text(if (isDownloadingUpdate) "Downloading..." else "Update")
+                }
+            },
+            dismissButton = {
+                if (!isDownloadingUpdate) {
+                    TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                }
             }
         )
     }
