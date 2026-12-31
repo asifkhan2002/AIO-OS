@@ -67,14 +67,14 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          gradle assembleDebug --no-daemon 2>&1 | tee /tmp/build.log
 
       - name: Report build failure details
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          BODY=$(tail -n 80 /tmp/build.log 2>/dev/null || echo "No log")
+          BODY=$(grep -E -A 2 "^e:|FAILURE:|What went wrong" /tmp/build.log 2>/dev/null | head -n 60 || tail -n 60 /tmp/build.log)
           gh issue create -R "${{ github.repository }}" \
             --title "CI Build Failure (Run ${{ github.run_id }})" \
             --body "\`\`\`text
