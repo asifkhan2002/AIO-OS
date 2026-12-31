@@ -267,7 +267,18 @@ fun HomeScreen(
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                val nextRam = if (vm.ramMb >= 2048) 512 else vm.ramMb + 256
+                                                val nextCores = if (vm.cpuCores >= 4) 1 else vm.cpuCores + 1
+                                                val updated = vm.copy(cpuCores = nextCores)
+                                                VmRepository.save(context, updated)
+                                                vms = VmRepository.listAll(context)
+                                            },
+                                            enabled = !isRunning
+                                        ) {
+                                            Text("CPU+", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                val nextRam = if (vm.ramMb >= 3072) 512 else vm.ramMb + 512
                                                 val updated = vm.copy(ramMb = nextRam)
                                                 VmRepository.save(context, updated)
                                                 vms = VmRepository.listAll(context)

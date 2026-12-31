@@ -266,7 +266,7 @@ class VncSocketClient {
                         break
                     }
                 }
-                delay(20)
+                delay(50) // 20 FPS cap to reduce TCG CPU overhead
             }
         } catch (ce: CancellationException) {
             throw ce

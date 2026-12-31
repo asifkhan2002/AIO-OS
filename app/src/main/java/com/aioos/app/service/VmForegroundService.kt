@@ -273,6 +273,14 @@ class VmForegroundService : Service() {
                     add("-smp"); add(cfg.cpuCores.toString())
                     add("-rtc"); add("base=localtime")
 
+                    // Acceleration: use KVM only if /dev/kvm is really accessible, otherwise multi-threaded TCG with 512MB JIT cache
+                    if (QemuBinaryInspector.isKvmAvailable()) {
+                        add("-accel"); add("kvm")
+                    } else {
+                        val tbSize = if (cfg.ramMb >= 2048) 512 else 256
+                        add("-accel"); add("tcg,thread=multi,tb-size=$tbSize")
+                    }
+
                     if (cfg.arch == QemuArch.AARCH64) {
                         add("-M"); add("virt")
                         add("-cpu"); add("cortex-a72")
@@ -286,8 +294,13 @@ class VmForegroundService : Service() {
                             }
                         }
                     } else {
+                        val effectiveCpu = if (cfg.arch == QemuArch.X86_64 && cfg.cpuModel == "qemu64") {
+                            "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt"
+                        } else {
+                            cfg.cpuModel
+                        }
                         add("-M"); add(cfg.machineType)
-                        add("-cpu"); add(cfg.cpuModel)
+                        add("-cpu"); add(effectiveCpu)
                         add("-vga"); add(cfg.vgaDevice)
                         if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
                             val codeFd = File(biosDir, "edk2-x86_64-code.fd")
@@ -333,19 +346,19 @@ class VmForegroundService : Service() {
                         add("-device"); add("ahci,id=ahci0")
                     }
 
-                    // Virtual disk (qcow2)
+                    // Virtual disk (qcow2) with cache=writeback,aio=threads for fast Android storage I/O
                     val diskPath = cfg.diskPath
                     if (!diskPath.isNullOrEmpty() && File(diskPath).exists()) {
                         when {
                             cfg.diskInterface == DiskInterface.VIRTIO -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio")
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio,cache=writeback,aio=threads")
                             }
                             useAhci -> {
-                                add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none")
+                                add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none,cache=writeback,aio=threads")
                                 add("-device"); add("ide-hd,drive=disk0,bus=ahci0.0")
                             }
                             else -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk")
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk,cache=writeback,aio=threads")
                             }
                         }
                     }
