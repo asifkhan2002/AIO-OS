@@ -4,10 +4,6 @@
 #
 # Usage:
 #   ANDROID_NDK_HOME=/path/to/android-ndk-r27c ./scripts/build_qemu_android.sh
-#
-# Host prerequisites (Ubuntu 24.04):
-#   sudo apt-get install -y build-essential clang lld meson ninja-build pkg-config \
-#     python3 python3-venv bison flex libglib2.0-dev curl xz-utils unzip
 
 set -euo pipefail
 
@@ -38,7 +34,10 @@ export CXX="${TOOLCHAIN}/bin/${TARGET_TRIPLE}${ANDROID_API}-clang++"
 export AR="${TOOLCHAIN}/bin/llvm-ar"
 export RANLIB="${TOOLCHAIN}/bin/llvm-ranlib"
 export STRIP="${TOOLCHAIN}/bin/llvm-strip"
+export NM="${TOOLCHAIN}/bin/llvm-nm"
+export OBJCOPY="${TOOLCHAIN}/bin/llvm-objcopy"
 export LD="${TOOLCHAIN}/bin/ld.lld"
+export PKG_CONFIG="pkg-config"
 export PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PREFIX}/share/pkgconfig"
 export PKG_CONFIG_LIBDIR="${PKG_CONFIG_PATH}"
 export CFLAGS="-O2 -fPIC -D__ANDROID_API__=${ANDROID_API} -I${PREFIX}/include"
@@ -61,12 +60,11 @@ download() {
     local url="$1"
     local out="$2"
     if [[ ! -f "${out}" ]]; then
-        echo "Downloading ${url}..."
+        echo "==> Downloading ${url}"
         curl -fL --retry 3 -o "${out}" "${url}"
     fi
 }
 
-# Generate Meson cross-file for Android arm64-v8a
 CROSS_FILE="${WORK_DIR}/android-arm64.meson"
 cat > "${CROSS_FILE}" <<EOF
 [binaries]
@@ -89,7 +87,7 @@ cpu = 'armv8-a'
 endian = 'little'
 EOF
 
-# 1. zlib
+echo "==> [1/7] Building zlib ${ZLIB_VER}"
 if [[ ! -f "${PREFIX}/lib/libz.a" ]]; then
     download "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.xz" "${SRC_DIR}/zlib.tar.xz"
     rm -rf "${SRC_DIR}/zlib-${ZLIB_VER}" && tar -xf "${SRC_DIR}/zlib.tar.xz" -C "${SRC_DIR}"
@@ -99,7 +97,7 @@ if [[ ! -f "${PREFIX}/lib/libz.a" ]]; then
     popd >/dev/null
 fi
 
-# 2. libffi
+echo "==> [2/7] Building libffi ${LIBFFI_VER}"
 if [[ ! -f "${PREFIX}/lib/libffi.a" ]]; then
     download "https://github.com/libffi/libffi/releases/download/v${LIBFFI_VER}/libffi-${LIBFFI_VER}.tar.gz" "${SRC_DIR}/libffi.tar.gz"
     rm -rf "${SRC_DIR}/libffi-${LIBFFI_VER}" && tar -xf "${SRC_DIR}/libffi.tar.gz" -C "${SRC_DIR}"
@@ -109,7 +107,7 @@ if [[ ! -f "${PREFIX}/lib/libffi.a" ]]; then
     popd >/dev/null
 fi
 
-# 3. pcre2
+echo "==> [3/7] Building pcre2 ${PCRE2_VER}"
 if [[ ! -f "${PREFIX}/lib/libpcre2-8.a" ]]; then
     download "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VER}/pcre2-${PCRE2_VER}.tar.bz2" "${SRC_DIR}/pcre2.tar.bz2"
     rm -rf "${SRC_DIR}/pcre2-${PCRE2_VER}" && tar -xf "${SRC_DIR}/pcre2.tar.bz2" -C "${SRC_DIR}"
@@ -119,35 +117,39 @@ if [[ ! -f "${PREFIX}/lib/libpcre2-8.a" ]]; then
     popd >/dev/null
 fi
 
-# 4. glib2
+echo "==> [4/7] Building glib ${GLIB_VER}"
 if [[ ! -f "${PREFIX}/lib/libglib-2.0.a" ]]; then
     GLIB_MAJ_MIN="${GLIB_VER%.*}"
     download "https://download.gnome.org/sources/glib/${GLIB_MAJ_MIN}/glib-${GLIB_VER}.tar.xz" "${SRC_DIR}/glib.tar.xz"
     rm -rf "${SRC_DIR}/glib-${GLIB_VER}" && tar -xf "${SRC_DIR}/glib.tar.xz" -C "${SRC_DIR}"
+    rm -rf "${WORK_DIR}/build-glib"
     meson setup "${WORK_DIR}/build-glib" "${SRC_DIR}/glib-${GLIB_VER}" \
         --cross-file="${CROSS_FILE}" \
         --prefix="${PREFIX}" \
         --default-library=static \
-        -Dtests=false -Dselinux=disabled -Dxattr=false -Dlibmount=disabled -Dnls=disabled
+        -Dtests=false -Dselinux=disabled -Dxattr=false -Dlibmount=disabled \
+        -Dnls=disabled -Dintrospection=disabled -Dsysprof=disabled
     ninja -C "${WORK_DIR}/build-glib" install
 fi
 
-# 5. pixman
+echo "==> [5/7] Building pixman ${PIXMAN_VER}"
 if [[ ! -f "${PREFIX}/lib/libpixman-1.a" ]]; then
     download "https://www.cairographics.org/releases/pixman-${PIXMAN_VER}.tar.gz" "${SRC_DIR}/pixman.tar.gz"
     rm -rf "${SRC_DIR}/pixman-${PIXMAN_VER}" && tar -xf "${SRC_DIR}/pixman.tar.gz" -C "${SRC_DIR}"
+    rm -rf "${WORK_DIR}/build-pixman"
     meson setup "${WORK_DIR}/build-pixman" "${SRC_DIR}/pixman-${PIXMAN_VER}" \
         --cross-file="${CROSS_FILE}" \
         --prefix="${PREFIX}" \
         --default-library=static \
-        -Dtests=disabled -Dgtk=disabled
+        -Dtests=disabled -Dgtk=disabled -Darm-simd=disabled -Da64-neon=disabled
     ninja -C "${WORK_DIR}/build-pixman" install
 fi
 
-# 6. libslirp (user-mode networking)
+echo "==> [6/7] Building libslirp ${SLIRP_VER}"
 if [[ ! -f "${PREFIX}/lib/libslirp.a" ]]; then
     download "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v${SLIRP_VER}/libslirp-v${SLIRP_VER}.tar.gz" "${SRC_DIR}/libslirp.tar.gz"
     rm -rf "${SRC_DIR}/libslirp-v${SLIRP_VER}" && tar -xf "${SRC_DIR}/libslirp.tar.gz" -C "${SRC_DIR}"
+    rm -rf "${WORK_DIR}/build-slirp"
     meson setup "${WORK_DIR}/build-slirp" "${SRC_DIR}/libslirp-v${SLIRP_VER}" \
         --cross-file="${CROSS_FILE}" \
         --prefix="${PREFIX}" \
@@ -155,19 +157,18 @@ if [[ ! -f "${PREFIX}/lib/libslirp.a" ]]; then
     ninja -C "${WORK_DIR}/build-slirp" install
 fi
 
-# 7. QEMU
+echo "==> [7/7] Building QEMU ${QEMU_VER}"
 download "https://download.qemu.org/qemu-${QEMU_VER}.tar.xz" "${SRC_DIR}/qemu.tar.xz"
 if [[ ! -d "${SRC_DIR}/qemu-${QEMU_VER}" ]]; then
     tar -xf "${SRC_DIR}/qemu.tar.xz" -C "${SRC_DIR}"
 fi
 
+rm -rf "${WORK_DIR}/build-qemu"
 mkdir -p "${WORK_DIR}/build-qemu"
 pushd "${WORK_DIR}/build-qemu" >/dev/null
 "${SRC_DIR}/qemu-${QEMU_VER}/configure" \
-    --cross-prefix="${TARGET_TRIPLE}-" \
     --cc="${CC}" \
     --cxx="${CXX}" \
-    --host-cc="gcc" \
     --target-list="i386-softmmu,x86_64-softmmu,aarch64-softmmu" \
     --prefix="${PREFIX}" \
     --enable-tcg \
@@ -191,7 +192,6 @@ pushd "${WORK_DIR}/build-qemu" >/dev/null
 ninja -j"${NPROC}" qemu-system-i386 qemu-system-x86_64 qemu-system-aarch64 qemu-img
 popd >/dev/null
 
-# Package binaries as lib*.so in jniLibs/arm64-v8a
 cp "${WORK_DIR}/build-qemu/qemu-system-i386"    "${JNILIBS_DIR}/libqemu-system-i386.so"
 cp "${WORK_DIR}/build-qemu/qemu-system-x86_64"  "${JNILIBS_DIR}/libqemu-system-x86_64.so"
 cp "${WORK_DIR}/build-qemu/qemu-system-aarch64" "${JNILIBS_DIR}/libqemu-system-aarch64.so"
@@ -199,7 +199,6 @@ cp "${WORK_DIR}/build-qemu/qemu-img"            "${JNILIBS_DIR}/libqemu-img.so"
 
 "${STRIP}" --strip-unneeded "${JNILIBS_DIR}"/libqemu-*.so
 
-# Copy firmware blobs needed by QEMU at runtime (-L <bios_dir>)
 for fw in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios-cirrus.bin efi-e1000.rom pxe-e1000.rom kvmvapic.bin linuxboot_dma.bin; do
     if [[ -f "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${fw}" ]]; then
         cp "${SRC_DIR}/qemu-${QEMU_VER}/pc-bios/${fw}" "${BIOS_DIR}/"

@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +47,20 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           chmod +x scripts/build_qemu_android.sh
-          ./scripts/build_qemu_android.sh
+          set -o pipefail
+          ./scripts/build_qemu_android.sh 2>&1 | tee /tmp/qemu-build.log
+
+      - name: Report QEMU build failure details
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BODY=$(tail -n 60 /tmp/qemu-build.log 2>/dev/null || echo "No log")
+          gh issue create -R "${{ github.repository }}" \
+            --title "CI Build Failure (Run ${{ github.run_id }})" \
+            --body "\`\`\`text
+          ${BODY}
+          \`\`\`" || true
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
