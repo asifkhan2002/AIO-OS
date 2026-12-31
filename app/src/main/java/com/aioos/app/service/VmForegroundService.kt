@@ -290,7 +290,7 @@ class VmForegroundService : Service() {
             "AIO OS VM Session",
             NotificationManager.IMPORTANCE_LOW
         )
-        val nm = getSystemService(NotificationManager.class)
+        val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(channel)
     }
 
