@@ -10,8 +10,12 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
+import com.aioos.app.vm.AudioDevice
+import com.aioos.app.vm.NicModel
 import com.aioos.app.vm.QemuArch
+import com.aioos.app.vm.QemuAudioPlayer
 import com.aioos.app.vm.QemuBinaryInspector
+import com.aioos.app.vm.VmLaunchConfig
 import com.aioos.app.vm.VncSocketClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,24 +41,54 @@ object VmSessionBus {
     private val _framebuffer = MutableStateFlow<Bitmap?>(null)
     val framebuffer: StateFlow<Bitmap?> = _framebuffer.asStateFlow()
 
-    fun setRunning(running: Boolean) {
-        _isRunning.value = running
+    private val _fbSize = MutableStateFlow(Pair(640, 480))
+    val fbSize: StateFlow<Pair<Int, Int>> = _fbSize.asStateFlow()
+
+    private val _isMuted = MutableStateFlow(false)
+    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
+    private val _activeConfig = MutableStateFlow(VmLaunchConfig())
+    val activeConfig: StateFlow<VmLaunchConfig> = _activeConfig.asStateFlow()
+
+    @Volatile
+    private var activeVnc: VncSocketClient? = null
+    @Volatile
+    private var activeAudio: QemuAudioPlayer? = null
+    private val inputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun attachClients(vnc: VncSocketClient?, audio: QemuAudioPlayer?) {
+        activeVnc = vnc
+        activeAudio = audio
+        audio?.isMuted = _isMuted.value
     }
 
-    fun appendLog(line: String) {
-        _logs.value = (_logs.value + line).takeLast(250)
+    fun setRunning(running: Boolean) { _isRunning.value = running }
+    fun setConfig(config: VmLaunchConfig) { _activeConfig.value = config }
+    fun appendLog(line: String) { _logs.value = (_logs.value + line).takeLast(300) }
+    fun clearLogs() { _logs.value = emptyList() }
+    fun updateVncStatus(status: String) { _vncStatus.value = status }
+    fun updateFramebuffer(bitmap: Bitmap?) { _framebuffer.value = bitmap }
+    fun updateFbSize(size: Pair<Int, Int>) { _fbSize.value = size }
+
+    fun setMuted(muted: Boolean) {
+        _isMuted.value = muted
+        activeAudio?.isMuted = muted
     }
 
-    fun clearLogs() {
-        _logs.value = emptyList()
+    fun sendPointerEvent(x: Int, y: Int, buttonMask: Int) {
+        activeVnc?.sendPointerEvent(inputScope, x, y, buttonMask)
     }
 
-    fun updateVncStatus(status: String) {
-        _vncStatus.value = status
+    fun sendKeyEvent(keysym: Int, down: Boolean) {
+        activeVnc?.sendKeyEvent(inputScope, keysym, down)
     }
 
-    fun updateFramebuffer(bitmap: Bitmap?) {
-        _framebuffer.value = bitmap
+    fun sendKeyTap(keysym: Int) {
+        activeVnc?.sendKeyTap(inputScope, keysym)
+    }
+
+    fun sendKeyCombo(vararg keysyms: Int) {
+        activeVnc?.sendKeyCombo(inputScope, *keysyms)
     }
 }
 
@@ -64,18 +98,17 @@ class VmForegroundService : Service() {
     private var qemuProcess: Process? = null
     private var runnerJob: Job? = null
     private val vncClient = VncSocketClient()
+    private val audioPlayer = QemuAudioPlayer()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        serviceScope.launch {
-            vncClient.status.collect { VmSessionBus.updateVncStatus(it) }
-        }
-        serviceScope.launch {
-            vncClient.framebuffer.collect { VmSessionBus.updateFramebuffer(it) }
-        }
+        VmSessionBus.attachClients(vncClient, audioPlayer)
+        serviceScope.launch { vncClient.status.collect { VmSessionBus.updateVncStatus(it) } }
+        serviceScope.launch { vncClient.framebuffer.collect { VmSessionBus.updateFramebuffer(it) } }
+        serviceScope.launch { vncClient.fbSize.collect { VmSessionBus.updateFbSize(it) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,10 +119,21 @@ class VmForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val archName = intent.getStringExtra(EXTRA_ARCH) ?: QemuArch.I386.name
-                val arch = runCatching { QemuArch.valueOf(archName) }.getOrDefault(QemuArch.I386)
-                startForegroundCompat("Running QEMU (${arch.name})")
-                startQemuBootTest(arch)
+                val arch = runCatching {
+                    QemuArch.valueOf(intent.getStringExtra(EXTRA_ARCH) ?: QemuArch.I386.name)
+                }.getOrDefault(QemuArch.I386)
+                val nic = runCatching {
+                    NicModel.valueOf(intent.getStringExtra(EXTRA_NIC) ?: NicModel.E1000.name)
+                }.getOrDefault(NicModel.E1000)
+                val audio = runCatching {
+                    AudioDevice.valueOf(intent.getStringExtra(EXTRA_AUDIO) ?: AudioDevice.AC97.name)
+                }.getOrDefault(AudioDevice.AC97)
+                val ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(64, 4096)
+
+                val cfg = VmLaunchConfig(arch = arch, nic = nic, audio = audio, ramMb = ramMb)
+                VmSessionBus.setConfig(cfg)
+                startForegroundCompat("Running QEMU (${arch.name}, ${nic.name})")
+                startQemu(cfg)
             }
         }
         return START_NOT_STICKY
@@ -114,7 +158,7 @@ class VmForegroundService : Service() {
         }
     }
 
-    private fun startQemuBootTest(arch: QemuArch) {
+    private fun startQemu(cfg: VmLaunchConfig) {
         if (runnerJob?.isActive == true) {
             VmSessionBus.appendLog("VM is already running.")
             return
@@ -124,23 +168,13 @@ class VmForegroundService : Service() {
         VmSessionBus.setRunning(true)
 
         runnerJob = serviceScope.launch {
+            var audioJob: Job? = null
             try {
-                val binary = QemuBinaryInspector.resolveBinary(this@VmForegroundService, arch)
+                val binary = QemuBinaryInspector.resolveBinary(this@VmForegroundService, cfg.arch)
                 VmSessionBus.appendLog("Resolved binary: ${binary.absolutePath}")
 
-                if (!binary.exists()) {
-                    VmSessionBus.appendLog(
-                        "ERROR: ${binary.name} not found in nativeLibraryDir. " +
-                            "Run scripts/build_qemu_android.sh before building the APK."
-                    )
-                    VmSessionBus.setRunning(false)
-                    stopSelf()
-                    return@launch
-                }
-                if (!binary.canExecute()) {
-                    VmSessionBus.appendLog(
-                        "ERROR: ${binary.name} is not executable. Verify extractNativeLibs=true."
-                    )
+                if (!binary.exists() || !binary.canExecute()) {
+                    VmSessionBus.appendLog("ERROR: ${binary.name} missing or not executable.")
                     VmSessionBus.setRunning(false)
                     stopSelf()
                     return@launch
@@ -150,20 +184,52 @@ class VmForegroundService : Service() {
                 val socketFile = File(cacheDir, "aio_vnc.sock")
                 if (socketFile.exists()) socketFile.delete()
 
+                val audioFifo = File(cacheDir, "qemu_audio.wav")
+                val useAudioFifo = cfg.audio != AudioDevice.NONE &&
+                    audioPlayer.createFifo(audioFifo) { msg -> VmSessionBus.appendLog(msg) }
+
+                if (useAudioFifo) {
+                    audioJob = launch {
+                        audioPlayer.streamFromFifo(audioFifo) { msg ->
+                            VmSessionBus.appendLog(msg)
+                        }
+                    }
+                }
+
                 val args = buildList {
                     add(binary.absolutePath)
-                    add("-L")
-                    add(biosDir.absolutePath)
-                    if (arch == QemuArch.AARCH64) {
+                    add("-L"); add(biosDir.absolutePath)
+                    if (cfg.arch == QemuArch.AARCH64) {
                         add("-M"); add("virt")
                         add("-cpu"); add("cortex-a72")
                         add("-device"); add("ramfb")
                     } else {
-                        add("-m"); add("128")
+                        add("-m"); add(cfg.ramMb.toString())
                         add("-vga"); add("std")
                     }
-                    add("-display")
-                    add("vnc=unix:${socketFile.absolutePath}")
+
+                    // User-mode networking (slirp)
+                    val nicDev = cfg.nic.qemuDevice
+                    if (nicDev != null) {
+                        add("-netdev"); add("user,id=net0")
+                        if (cfg.arch == QemuArch.AARCH64 && nicDev != "virtio-net-pci") {
+                            add("-device"); add("virtio-net-pci,netdev=net0")
+                        } else {
+                            add("-device"); add("$nicDev,netdev=net0")
+                        }
+                    } else {
+                        add("-nic"); add("none")
+                    }
+
+                    // Audio backend
+                    if (useAudioFifo && cfg.arch != QemuArch.AARCH64) {
+                        add("-audiodev"); add("wav,id=snd0,path=${audioFifo.absolutePath}")
+                        addAll(cfg.audio.qemuArgs)
+                    } else {
+                        add("-audiodev"); add("none,id=snd0")
+                    }
+
+                    add("-display"); add("vnc=unix:${socketFile.absolutePath}")
                     add("-no-reboot")
                 }
 
@@ -174,7 +240,6 @@ class VmForegroundService : Service() {
                 val proc = pb.start()
                 qemuProcess = proc
 
-                // Connect local VNC client concurrently
                 val vncJob = launch {
                     vncClient.connectAndStream(socketFile) { msg ->
                         VmSessionBus.appendLog(msg)
@@ -193,6 +258,7 @@ class VmForegroundService : Service() {
             } catch (t: Throwable) {
                 VmSessionBus.appendLog("Launch failed: ${t.javaClass.simpleName}: ${t.message}")
             } finally {
+                audioJob?.cancel()
                 qemuProcess = null
                 vncClient.reset()
                 VmSessionBus.setRunning(false)
@@ -213,6 +279,7 @@ class VmForegroundService : Service() {
 
     override fun onDestroy() {
         stopVm()
+        VmSessionBus.attachClients(null, null)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -223,7 +290,7 @@ class VmForegroundService : Service() {
             "AIO OS VM Session",
             NotificationManager.IMPORTANCE_LOW
         )
-        val nm = getSystemService(NotificationManager::class.java)
+        val nm = getSystemService(NotificationManager.class)
         nm.createNotificationChannel(channel)
     }
 
@@ -233,11 +300,17 @@ class VmForegroundService : Service() {
         const val ACTION_START = "com.aioos.app.ACTION_START_VM"
         const val ACTION_STOP = "com.aioos.app.ACTION_STOP_VM"
         const val EXTRA_ARCH = "extra_arch"
+        const val EXTRA_NIC = "extra_nic"
+        const val EXTRA_AUDIO = "extra_audio"
+        const val EXTRA_RAM_MB = "extra_ram_mb"
 
-        fun start(context: Context, arch: QemuArch) {
+        fun start(context: Context, config: VmLaunchConfig) {
             val intent = Intent(context, VmForegroundService::class.java).apply {
                 action = ACTION_START
-                putExtra(EXTRA_ARCH, arch.name)
+                putExtra(EXTRA_ARCH, config.arch.name)
+                putExtra(EXTRA_NIC, config.nic.name)
+                putExtra(EXTRA_AUDIO, config.audio.name)
+                putExtra(EXTRA_RAM_MB, config.ramMb)
             }
             context.startForegroundService(intent)
         }

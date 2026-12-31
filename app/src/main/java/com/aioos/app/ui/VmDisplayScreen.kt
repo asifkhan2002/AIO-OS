@@ -1,0 +1,422 @@
+package com.aioos.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aioos.app.service.VmForegroundService
+import com.aioos.app.service.VmSessionBus
+import com.aioos.app.vm.VncKeySyms
+import kotlin.math.roundToInt
+
+@Composable
+fun VmDisplayScreen(
+    onBackToSetup: () -> Unit,
+    onStopVm: () -> Unit
+) {
+    val framebuffer by VmSessionBus.framebuffer.collectAsState()
+    val vncStatus by VmSessionBus.vncStatus.collectAsState()
+    val fbSize by VmSessionBus.fbSize.collectAsState()
+    val isMuted by VmSessionBus.isMuted.collectAsState()
+    val activeConfig by VmSessionBus.activeConfig.collectAsState()
+
+    var trackpadMode by remember { mutableStateOf(false) }
+    var showToolbar by remember { mutableStateOf(true) }
+    var ctrlHeld by remember { mutableStateOf(false) }
+    var altHeld by remember { mutableStateOf(false) }
+    var winHeld by remember { mutableStateOf(false) }
+    var shiftHeld by remember { mutableStateOf(false) }
+
+    var cursorX by remember { mutableFloatStateOf(fbSize.first / 2f) }
+    var cursorY by remember { mutableFloatStateOf(fbSize.second / 2f) }
+    var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var imeBuffer by remember { mutableStateOf(" ") }
+
+    fun mapToVm(pos: Offset): Pair<Int, Int> {
+        val cw = canvasSize.width.coerceAtLeast(1).toFloat()
+        val ch = canvasSize.height.coerceAtLeast(1).toFloat()
+        val fw = fbSize.first.coerceAtLeast(1).toFloat()
+        val fh = fbSize.second.coerceAtLeast(1).toFloat()
+        val scale = minOf(cw / fw, ch / fh)
+        val drawW = fw * scale
+        val drawH = fh * scale
+        val offX = (cw - drawW) / 2f
+        val offY = (ch - drawH) / 2f
+        val vx = (((pos.x - offX) / drawW) * fw).roundToInt().coerceIn(0, fbSize.first - 1)
+        val vy = (((pos.y - offY) / drawH) * fh).roundToInt().coerceIn(0, fbSize.second - 1)
+        return Pair(vx, vy)
+    }
+
+    fun releaseStickyModifiers() {
+        if (ctrlHeld) { VmSessionBus.sendKeyEvent(VncKeySyms.CTRL_L, false); ctrlHeld = false }
+        if (altHeld) { VmSessionBus.sendKeyEvent(VncKeySyms.ALT_L, false); altHeld = false }
+        if (winHeld) { VmSessionBus.sendKeyEvent(VncKeySyms.SUPER_L, false); winHeld = false }
+        if (shiftHeld) { VmSessionBus.sendKeyEvent(VncKeySyms.SHIFT_L, false); shiftHeld = false }
+    }
+
+    fun sendKeyWithModifiers(keysym: Int) {
+        VmSessionBus.sendKeyTap(keysym)
+        releaseStickyModifiers()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .safeDrawingPadding()
+            .onPreviewKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                val ks = VncKeySyms.fromAndroidKeyCode(native.keyCode, native.unicodeChar)
+                if (ks != null) {
+                    when (keyEvent.type) {
+                        KeyEventType.KeyDown -> {
+                            VmSessionBus.sendKeyEvent(ks, true)
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            VmSessionBus.sendKeyEvent(ks, false)
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+    ) {
+        // Hidden single-space BasicTextField to capture Android soft keyboard input
+        BasicTextField(
+            value = imeBuffer,
+            onValueChange = { newVal ->
+                if (newVal.isEmpty()) {
+                    sendKeyWithModifiers(VncKeySyms.BACKSPACE)
+                } else if (newVal.length > 1) {
+                    val typed = newVal.substring(1)
+                    for (ch in typed) {
+                        val ks = VncKeySyms.fromChar(ch)
+                        if (ks != null) sendKeyWithModifiers(ks)
+                    }
+                }
+                imeBuffer = " "
+            },
+            modifier = Modifier
+                .size(1.dp)
+                .focusRequester(focusRequester)
+        )
+
+        // Top compact status bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1A1A1A))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onBackToSetup) {
+                    Text("Setup", fontSize = 11.sp)
+                }
+                Text(
+                    text = "${activeConfig.arch.name} | ${activeConfig.nic.name} | $vncStatus",
+                    color = Color(0xFFB0BEC5),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { VmSessionBus.setMuted(!isMuted) }) {
+                    Text(if (isMuted) "Unmute" else "Mute", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { showToolbar = !showToolbar }) {
+                    Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp)
+                }
+                FilledTonalButton(
+                    onClick = onStopVm,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    )
+                ) {
+                    Text("Stop", fontSize = 11.sp)
+                }
+            }
+        }
+
+        // Main VM Framebuffer Surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .onSizeChanged { canvasSize = it }
+                .pointerInput(trackpadMode, fbSize) {
+                    detectTapGestures(
+                        onTap = { pos ->
+                            val (vx, vy) = if (trackpadMode) {
+                                Pair(cursorX.roundToInt(), cursorY.roundToInt())
+                            } else {
+                                mapToVm(pos).also {
+                                    cursorX = it.first.toFloat()
+                                    cursorY = it.second.toFloat()
+                                }
+                            }
+                            VmSessionBus.sendPointerEvent(vx, vy, 1)
+                            VmSessionBus.sendPointerEvent(vx, vy, 0)
+                        },
+                        onLongPress = { pos ->
+                            val (vx, vy) = if (trackpadMode) {
+                                Pair(cursorX.roundToInt(), cursorY.roundToInt())
+                            } else {
+                                mapToVm(pos).also {
+                                    cursorX = it.first.toFloat()
+                                    cursorY = it.second.toFloat()
+                                }
+                            }
+                            VmSessionBus.sendPointerEvent(vx, vy, 4) // Right click
+                            VmSessionBus.sendPointerEvent(vx, vy, 0)
+                        }
+                    )
+                }
+                .pointerInput(trackpadMode, fbSize) {
+                    detectDragGestures(
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            if (trackpadMode) {
+                                cursorX = (cursorX + dragAmount.x * 0.8f)
+                                    .coerceIn(0f, (fbSize.first - 1).coerceAtLeast(0).toFloat())
+                                cursorY = (cursorY + dragAmount.y * 0.8f)
+                                    .coerceIn(0f, (fbSize.second - 1).coerceAtLeast(0).toFloat())
+                                VmSessionBus.sendPointerEvent(
+                                    cursorX.roundToInt(),
+                                    cursorY.roundToInt(),
+                                    0
+                                )
+                            } else {
+                                val (vx, vy) = mapToVm(change.position)
+                                cursorX = vx.toFloat()
+                                cursorY = vy.toFloat()
+                                VmSessionBus.sendPointerEvent(vx, vy, 1)
+                            }
+                        },
+                        onDragEnd = {
+                            if (!trackpadMode) {
+                                VmSessionBus.sendPointerEvent(
+                                    cursorX.roundToInt(),
+                                    cursorY.roundToInt(),
+                                    0
+                                )
+                            }
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = framebuffer
+            if (bmp != null) {
+                val img = remember(bmp) { bmp.asImageBitmap() }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val fw = img.width.toFloat().coerceAtLeast(1f)
+                    val fh = img.height.toFloat().coerceAtLeast(1f)
+                    val scale = minOf(size.width / fw, size.height / fh)
+                    val drawW = (fw * scale).roundToInt()
+                    val drawH = (fh * scale).roundToInt()
+                    val offX = ((size.width - drawW) / 2f).roundToInt()
+                    val offY = ((size.height - drawH) / 2f).roundToInt()
+
+                    drawImage(
+                        image = img,
+                        dstOffset = IntOffset(offX, offY),
+                        dstSize = IntSize(drawW, drawH)
+                    )
+
+                    if (trackpadMode) {
+                        val cx = offX + (cursorX / fw) * drawW
+                        val cy = offY + (cursorY / fh) * drawH
+                        drawCircle(Color.Green, radius = 7f, center = Offset(cx, cy))
+                        drawCircle(Color.White, radius = 3f, center = Offset(cx, cy))
+                    }
+                }
+            } else {
+                Text(
+                    text = "VNC: $vncStatus",
+                    color = Color.LightGray,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        // Collapsible Input & Control Dock
+        if (showToolbar) {
+            Surface(color = Color(0xFF1E1E1E)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Row 1: Mouse controls + Soft Keyboard
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = trackpadMode,
+                            onClick = { trackpadMode = !trackpadMode },
+                            label = { Text(if (trackpadMode) "Trackpad" else "Touch", fontSize = 11.sp) }
+                        )
+                        OutlinedButton(onClick = {
+                            val x = cursorX.roundToInt()
+                            val y = cursorY.roundToInt()
+                            VmSessionBus.sendPointerEvent(x, y, 1)
+                            VmSessionBus.sendPointerEvent(x, y, 0)
+                        }) { Text("L-Click", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            val x = cursorX.roundToInt()
+                            val y = cursorY.roundToInt()
+                            VmSessionBus.sendPointerEvent(x, y, 4)
+                            VmSessionBus.sendPointerEvent(x, y, 0)
+                        }) { Text("R-Click", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            val x = cursorX.roundToInt()
+                            val y = cursorY.roundToInt()
+                            VmSessionBus.sendPointerEvent(x, y, 8)
+                            VmSessionBus.sendPointerEvent(x, y, 0)
+                        }) { Text("Wheel ↑", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            val x = cursorX.roundToInt()
+                            val y = cursorY.roundToInt()
+                            VmSessionBus.sendPointerEvent(x, y, 16)
+                            VmSessionBus.sendPointerEvent(x, y, 0)
+                        }) { Text("Wheel ↓", fontSize = 11.sp) }
+                        FilledTonalButton(onClick = {
+                            focusRequester.requestFocus()
+                            keyboardController?.show()
+                        }) { Text("Keyboard", fontSize = 11.sp) }
+                    }
+
+                    // Row 2: Modifiers + System keys + F1-F12
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = ctrlHeld,
+                            onClick = {
+                                ctrlHeld = !ctrlHeld
+                                VmSessionBus.sendKeyEvent(VncKeySyms.CTRL_L, ctrlHeld)
+                            },
+                            label = { Text("Ctrl", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = altHeld,
+                            onClick = {
+                                altHeld = !altHeld
+                                VmSessionBus.sendKeyEvent(VncKeySyms.ALT_L, altHeld)
+                            },
+                            label = { Text("Alt", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = winHeld,
+                            onClick = {
+                                winHeld = !winHeld
+                                VmSessionBus.sendKeyEvent(VncKeySyms.SUPER_L, winHeld)
+                            },
+                            label = { Text("Win", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = shiftHeld,
+                            onClick = {
+                                shiftHeld = !shiftHeld
+                                VmSessionBus.sendKeyEvent(VncKeySyms.SHIFT_L, shiftHeld)
+                            },
+                            label = { Text("Shift", fontSize = 11.sp) }
+                        )
+                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.ESCAPE) }) {
+                            Text("Esc", fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.TAB) }) {
+                            Text("Tab", fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = { sendKeyWithModifiers(VncKeySyms.DELETE) }) {
+                            Text("Del", fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = {
+                            VmSessionBus.sendKeyCombo(
+                                VncKeySyms.CTRL_L,
+                                VncKeySyms.ALT_L,
+                                VncKeySyms.DELETE
+                            )
+                        }) { Text("Ctrl+Alt+Del", fontSize = 11.sp) }
+
+                        val fKeys = listOf(
+                            "F1" to VncKeySyms.F1, "F2" to VncKeySyms.F2, "F3" to VncKeySyms.F3,
+                            "F4" to VncKeySyms.F4, "F5" to VncKeySyms.F5, "F6" to VncKeySyms.F6,
+                            "F7" to VncKeySyms.F7, "F8" to VncKeySyms.F8, "F9" to VncKeySyms.F9,
+                            "F10" to VncKeySyms.F10, "F11" to VncKeySyms.F11, "F12" to VncKeySyms.F12
+                        )
+                        fKeys.forEach { (label, ks) ->
+                            OutlinedButton(onClick = { sendKeyWithModifiers(ks) }) {
+                                Text(label, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
