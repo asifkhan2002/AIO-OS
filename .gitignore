@@ -6,6 +6,7 @@ local.properties
 build/
 app/build/
 .qemu-build/
+.pocketnt-build/
 *.apk
 *.ap_
 *.aab

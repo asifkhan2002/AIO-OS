@@ -17,12 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.aioos.app.service.VmForegroundService
 import com.aioos.app.service.VmSessionBus
+import com.aioos.app.ui.FastWin11Screen
 import com.aioos.app.ui.HomeScreen
 import com.aioos.app.ui.NewVmWizardScreen
 import com.aioos.app.ui.VmDisplayScreen
 import com.aioos.app.vm.LocaleHelper
 
-private enum class AppRoute { HOME, NEW_VM, DISPLAY }
+private enum class AppRoute { HOME, NEW_VM, DISPLAY, FAST_WIN11 }
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -54,6 +55,9 @@ fun AioOsRoot(onRecreateActivity: () -> Unit) {
                 onCreated = { route = AppRoute.HOME }
             )
         }
+        AppRoute.FAST_WIN11 -> {
+            FastWin11Screen(onBack = { route = AppRoute.HOME })
+        }
         AppRoute.DISPLAY -> {
             if (isRunning) {
                 VmDisplayScreen(
@@ -67,6 +71,7 @@ fun AioOsRoot(onRecreateActivity: () -> Unit) {
                 HomeScreen(
                     onNewVm = { route = AppRoute.NEW_VM },
                     onOpenDisplay = { route = AppRoute.DISPLAY },
+                    onOpenFastWin11 = { route = AppRoute.FAST_WIN11 },
                     onLanguageChanged = onRecreateActivity
                 )
             }
@@ -75,6 +80,7 @@ fun AioOsRoot(onRecreateActivity: () -> Unit) {
             HomeScreen(
                 onNewVm = { route = AppRoute.NEW_VM },
                 onOpenDisplay = { route = AppRoute.DISPLAY },
+                onOpenFastWin11 = { route = AppRoute.FAST_WIN11 },
                 onLanguageChanged = onRecreateActivity
             )
         }
