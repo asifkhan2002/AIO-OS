@@ -183,7 +183,6 @@ pushd "${WORK_DIR}/build-qemu" >/dev/null
     --disable-curses \
     --disable-spice \
     --disable-docs \
-    --disable-tests \
     --disable-guest-agent \
     --disable-capstone \
     --extra-cflags="${CFLAGS}" \
