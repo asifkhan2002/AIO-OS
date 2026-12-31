@@ -182,17 +182,17 @@ fun VmDisplayScreen(
                 .focusRequester(focusRequester)
         )
 
-        // Responsive Top Navigation Bar (no status text, zero overflow)
+        // Responsive Top Navigation Bar (fills full width in Landscape, compact menu in Portrait)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF141518))
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            val isCompact = maxWidth < 520.dp
+            val isCompact = maxWidth < 560.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
@@ -203,75 +203,109 @@ fun VmDisplayScreen(
                     Text("Home", fontSize = 11.sp, maxLines = 1, softWrap = false)
                 }
 
-                Surface(
-                    color = Color(0xFF23252A),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (!isCompact) {
+                    Surface(
+                        color = Color(0xFF23252A),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        TextButton(
-                            onClick = {
-                                isLandscape = !isLandscape
-                                activity?.requestedOrientation = if (isLandscape) {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                                }
-                            },
-                            modifier = Modifier.height(30.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                if (isLandscape) "Port" else "Tilt",
-                                color = Color(0xFFE0E0E0),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                            TextButton(
+                                onClick = {
+                                    isLandscape = !isLandscape
+                                    activity?.requestedOrientation = if (isLandscape) {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    } else {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isLandscape) "Tilt (Port)" else "Tilt (Land)",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
 
-                        TextButton(
-                            onClick = {
-                                scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
-                                    DisplayScaleMode.FILL
-                                } else {
-                                    DisplayScaleMode.FIT
-                                }
-                            },
-                            modifier = Modifier.height(30.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
-                                color = Color(0xFFE0E0E0),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                            TextButton(
+                                onClick = { trackpadMode = !trackpadMode },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (trackpadMode) "Trackpad" else "Touch",
+                                    color = if (trackpadMode) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
 
-                        TextButton(
-                            onClick = { showToolbar = !showToolbar },
-                            modifier = Modifier.height(30.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                if (showToolbar) "Keys ✓" else "Keys",
-                                color = if (showToolbar) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                            TextButton(
+                                onClick = {
+                                    focusRequester.requestFocus()
+                                    keyboardController?.show()
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    "Keyboard",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
 
-                        if (!isCompact) {
+                            TextButton(
+                                onClick = {
+                                    scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
+                                        DisplayScaleMode.FILL
+                                    } else {
+                                        DisplayScaleMode.FIT
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(
+                                onClick = { showToolbar = !showToolbar },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (showToolbar) "Keys ✓" else "Keys",
+                                    color = if (showToolbar) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
                             TextButton(
                                 onClick = { VmSessionBus.setMuted(!isMuted) },
                                 modifier = Modifier.height(30.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
                                 Text(
                                     if (isMuted) "Unmute" else "Mute",
@@ -286,7 +320,7 @@ fun VmDisplayScreen(
                                 TextButton(
                                     onClick = { VmForegroundService.saveFastSnapshot(context) },
                                     modifier = Modifier.height(30.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
                                     Text(
                                         "Fast Save",
@@ -298,22 +332,105 @@ fun VmDisplayScreen(
                                 }
                             }
 
-                            FilledTonalButton(
-                                onClick = onStopVm,
+                            TextButton(
+                                onClick = { VmForegroundService.powerDown(context) },
                                 modifier = Modifier.height(30.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer
-                                )
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
-                                Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                Text(
+                                    "Power",
+                                    color = Color(0xFFFFCC80),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
-                        } else {
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = onStopVm,
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    Surface(
+                        color = Color(0xFF23252A),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    isLandscape = !isLandscape
+                                    activity?.requestedOrientation = if (isLandscape) {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    } else {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isLandscape) "Tilt (Port)" else "Tilt (Land)",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
+                                        DisplayScaleMode.FILL
+                                    } else {
+                                        DisplayScaleMode.FIT
+                                    }
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(
+                                onClick = { showToolbar = !showToolbar },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (showToolbar) "Keys ✓" else "Keys",
+                                    color = if (showToolbar) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
                             Box {
                                 TextButton(
                                     onClick = { showMoreMenu = true },
                                     modifier = Modifier.height(30.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
                                     Text("⋮", color = Color.White, fontSize = 14.sp, maxLines = 1)
                                 }
@@ -321,6 +438,21 @@ fun VmDisplayScreen(
                                     expanded = showMoreMenu,
                                     onDismissRequest = { showMoreMenu = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (trackpadMode) "Switch to Touch" else "Switch to Trackpad") },
+                                        onClick = {
+                                            trackpadMode = !trackpadMode
+                                            showMoreMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Open Keyboard") },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(if (isMuted) "Unmute Audio" else "Mute Audio") },
                                         onClick = {
@@ -337,6 +469,13 @@ fun VmDisplayScreen(
                                             }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Power Off (ACPI)") },
+                                        onClick = {
+                                            VmForegroundService.powerDown(context)
+                                            showMoreMenu = false
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Stop VM", color = MaterialTheme.colorScheme.error) },
                                         onClick = {

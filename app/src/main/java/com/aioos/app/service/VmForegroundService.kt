@@ -186,7 +186,7 @@ class VmForegroundService : Service() {
                     bootTarget = runCatching {
                         BootTarget.valueOf(intent.getStringExtra(EXTRA_BOOT_TARGET) ?: BootTarget.INSTALLER_ISO.name)
                     }.getOrDefault(BootTarget.INSTALLER_ISO),
-                    ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 6144),
+                    ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 8192),
                     loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT)
                 )
                 VmSessionBus.setSnapshotStatus(null)

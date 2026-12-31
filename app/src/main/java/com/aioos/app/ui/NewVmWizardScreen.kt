@@ -434,10 +434,22 @@ fun NewVmWizardScreen(
                     }
                 }
 
-                val maxRam = (hwInfo.totalRamMb * 3 / 4).coerceAtLeast(256)
-                Text("RAM: $ramMb MB (Device total: ${hwInfo.totalRamMb} MB)", style = MaterialTheme.typography.labelLarge)
+                val maxRam = 8192
+                Text("RAM: $ramMb MB (${"%.1f".format(ramMb / 1024f)} GB | Device: ${hwInfo.totalRamMb} MB)", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1024, 2048, 3072, 4096, 6144, 8192).forEach { mb ->
+                        FilterChip(
+                            selected = ramMb == mb,
+                            onClick = { ramMb = mb },
+                            label = { Text("${mb / 1024} GB", fontSize = 11.sp) }
+                        )
+                    }
+                }
                 Slider(
-                    value = ramMb.toFloat(),
+                    value = ramMb.toFloat().coerceIn(64f, maxRam.toFloat()),
                     onValueChange = { ramMb = (it / 64f).roundToInt() * 64 },
                     valueRange = 64f..maxRam.toFloat()
                 )

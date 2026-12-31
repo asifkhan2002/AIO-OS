@@ -293,6 +293,28 @@ fun HomeScreen(
                                         }
                                     }
 
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("RAM:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                        listOf(1024, 2048, 3072, 4096, 6144, 8192).forEach { mb ->
+                                            FilterChip(
+                                                selected = vm.ramMb == mb,
+                                                enabled = !isRunning,
+                                                onClick = {
+                                                    val updated = vm.copy(ramMb = mb)
+                                                    VmRepository.save(context, updated)
+                                                    vms = VmRepository.listAll(context)
+                                                },
+                                                label = { Text("${mb / 1024}GB", fontSize = 10.sp) }
+                                            )
+                                        }
+                                    }
+
                                     if (vm.hasFastSnapshot) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -353,7 +375,7 @@ fun HomeScreen(
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                val nextRam = if (vm.ramMb >= 3072) 512 else vm.ramMb + 512
+                                                val nextRam = if (vm.ramMb >= 8192) 1024 else (vm.ramMb + 1024).coerceAtMost(8192)
                                                 val updated = vm.copy(ramMb = nextRam)
                                                 VmRepository.save(context, updated)
                                                 vms = VmRepository.listAll(context)
