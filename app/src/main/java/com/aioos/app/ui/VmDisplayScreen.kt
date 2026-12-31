@@ -1,5 +1,8 @@
 package com.aioos.app.ui
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -7,7 +10,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,15 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -33,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -42,7 +53,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -63,8 +73,8 @@ fun VmDisplayScreen(
     onStopVm: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val framebuffer by VmSessionBus.framebuffer.collectAsState()
-    val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val fbSize by VmSessionBus.fbSize.collectAsState()
     val isMuted by VmSessionBus.isMuted.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
@@ -73,6 +83,19 @@ fun VmDisplayScreen(
     var trackpadMode by remember { mutableStateOf(false) }
     var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
     var showToolbar by remember { mutableStateOf(true) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var isLandscape by remember {
+        mutableStateOf(
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     var ctrlHeld by remember { mutableStateOf(false) }
     var altHeld by remember { mutableStateOf(false) }
     var winHeld by remember { mutableStateOf(false) }
@@ -158,50 +181,173 @@ fun VmDisplayScreen(
                 .focusRequester(focusRequester)
         )
 
-        // Top compact status bar
-        Row(
+        // Responsive Top Navigation Bar (no status text, zero overflow)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF1A1A1A))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .background(Color(0xFF141518))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            OutlinedButton(onClick = onBackToSetup) {
-                Text("Home", fontSize = 11.sp, maxLines = 1, softWrap = false)
-            }
-            Text(
-                text = "${activeConfig.arch.name} | ${activeConfig.nic.name} | $vncStatus",
-                color = Color(0xFFB0BEC5),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                maxLines = 1,
-                softWrap = false
-            )
-            OutlinedButton(onClick = { VmSessionBus.setMuted(!isMuted) }) {
-                Text(if (isMuted) "Unmute" else "Mute", fontSize = 11.sp, maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(onClick = {
-                scaleMode = if (scaleMode == DisplayScaleMode.FIT) DisplayScaleMode.FILL else DisplayScaleMode.FIT
-            }) {
-                Text(scaleMode.label, fontSize = 11.sp, maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(onClick = { showToolbar = !showToolbar }) {
-                Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp, maxLines = 1, softWrap = false)
-            }
-            if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
-                OutlinedButton(onClick = { VmForegroundService.saveFastSnapshot(context) }) {
-                    Text("Fast Save", fontSize = 11.sp, maxLines = 1, softWrap = false)
-                }
-            }
-            FilledTonalButton(
-                onClick = onStopVm,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                )
+            val isCompact = maxWidth < 520.dp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                OutlinedButton(
+                    onClick = onBackToSetup,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Text("Home", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+
+                Surface(
+                    color = Color(0xFF23252A),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = {
+                                isLandscape = !isLandscape
+                                activity?.requestedOrientation = if (isLandscape) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                }
+                            },
+                            modifier = Modifier.height(30.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                if (isLandscape) "Port" else "Tilt",
+                                color = Color(0xFFE0E0E0),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        TextButton(
+                            onClick = {
+                                scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
+                                    DisplayScaleMode.FILL
+                                } else {
+                                    DisplayScaleMode.FIT
+                                }
+                            },
+                            modifier = Modifier.height(30.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
+                                color = Color(0xFFE0E0E0),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        TextButton(
+                            onClick = { showToolbar = !showToolbar },
+                            modifier = Modifier.height(30.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                if (showToolbar) "Keys ✓" else "Keys",
+                                color = if (showToolbar) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        if (!isCompact) {
+                            TextButton(
+                                onClick = { VmSessionBus.setMuted(!isMuted) },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isMuted) "Unmute" else "Mute",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = { VmForegroundService.saveFastSnapshot(context) },
+                                    modifier = Modifier.height(30.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        "Fast Save",
+                                        color = Color(0xFF80CBC4),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = onStopVm,
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer
+                                )
+                            ) {
+                                Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            Box {
+                                TextButton(
+                                    onClick = { showMoreMenu = true },
+                                    modifier = Modifier.height(30.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("⋮", color = Color.White, fontSize = 14.sp, maxLines = 1)
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isMuted) "Unmute Audio" else "Mute Audio") },
+                                        onClick = {
+                                            VmSessionBus.setMuted(!isMuted)
+                                            showMoreMenu = false
+                                        }
+                                    )
+                                    if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Fast Save (<10s Boot)") },
+                                            onClick = {
+                                                VmForegroundService.saveFastSnapshot(context)
+                                                showMoreMenu = false
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Stop VM", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onStopVm()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
