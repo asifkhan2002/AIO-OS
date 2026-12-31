@@ -75,7 +75,6 @@ import java.io.File
 fun HomeScreen(
     onNewVm: () -> Unit,
     onOpenDisplay: () -> Unit,
-    onOpenFastWin11: () -> Unit,
     onLanguageChanged: () -> Unit
 ) {
     val context = LocalContext.current
@@ -222,26 +221,6 @@ fun HomeScreen(
 
         when (selectedTab) {
             0 -> {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Fast Win11 ARM64 (.ESD)", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Native PocketNT engine — boots in seconds from install.esd",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Button(onClick = onOpenFastWin11) {
-                            Text("Open", fontSize = 12.sp)
-                        }
-                    }
-                }
                 if (vms.isEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
