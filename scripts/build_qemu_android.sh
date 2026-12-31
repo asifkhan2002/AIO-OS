@@ -203,6 +203,7 @@ pushd "${WORK_DIR}/build-qemu" >/dev/null
     --disable-vhost-vdpa \
     --disable-libvduse \
     --disable-dbus-display \
+    --disable-virtfs \
     --extra-cflags="${CFLAGS}" \
     --extra-ldflags="${LDFLAGS} -static-libstdc++"
 
