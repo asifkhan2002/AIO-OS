@@ -25,13 +25,24 @@ jobs:
         with:
           gradle-version: '8.8'
 
+      - name: Cache compiled QEMU binaries and BIOS
+        id: cache-qemu
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a
+            app/src/main/assets/qemu-bios
+          key: qemu-9.1.2-arm64-${{ hashFiles('scripts/build_qemu_android.sh') }}
+
       - name: Install host build dependencies
+        if: steps.cache-qemu.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang lld meson ninja-build pkg-config \
             python3 bison flex libglib2.0-dev curl xz-utils unzip
 
       - name: Setup Android NDK
+        if: steps.cache-qemu.outputs.cache-hit != 'true'
         uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
@@ -43,30 +54,30 @@ jobs:
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build QEMU for arm64-v8a
+        if: steps.cache-qemu.outputs.cache-hit != 'true'
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           chmod +x scripts/build_qemu_android.sh
           set -o pipefail
-          ./scripts/build_qemu_android.sh 2>&1 | tee /tmp/qemu-build.log
+          ./scripts/build_qemu_android.sh 2>&1 | tee /tmp/build.log
 
-      - name: Report QEMU build failure details
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+
+      - name: Report build failure details
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          BODY=$(tail -n 50 /tmp/qemu-build.log 2>/dev/null || echo "No log")
-          MESON_LOG=$(tail -n 40 .qemu-build/build-glib/meson-logs/meson-log.txt 2>/dev/null || true)
+          BODY=$(tail -n 80 /tmp/build.log 2>/dev/null || echo "No log")
           gh issue create -R "${{ github.repository }}" \
             --title "CI Build Failure (Run ${{ github.run_id }})" \
             --body "\`\`\`text
           ${BODY}
-          --- meson-log ---
-          ${MESON_LOG}
           \`\`\`" || true
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
 
       - name: Verify QEMU binaries inside APK
         run: |
