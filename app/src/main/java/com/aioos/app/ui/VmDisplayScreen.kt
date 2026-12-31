@@ -3,8 +3,14 @@ package com.aioos.app.ui
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -37,9 +44,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +76,7 @@ import com.aioos.app.service.VmForegroundService
 import com.aioos.app.service.VmSessionBus
 import com.aioos.app.vm.DisplayScaleMode
 import com.aioos.app.vm.VncKeySyms
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -90,10 +100,19 @@ fun VmDisplayScreen(
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var showToolbar by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showNavBar by remember { mutableStateOf(true) }
+    var lastNavInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var isLandscape by remember {
         mutableStateOf(
             context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         )
+    }
+
+    LaunchedEffect(showNavBar, lastNavInteraction, showMoreMenu) {
+        if (showNavBar && !showMoreMenu) {
+            delay(4500)
+            showNavBar = false
+        }
     }
 
     DisposableEffect(Unit) {
@@ -188,7 +207,12 @@ fun VmDisplayScreen(
                 .focusRequester(focusRequester)
         )
 
-        // Responsive Top Navigation Bar (fills full width in Landscape, compact menu in Portrait)
+        // Responsive Auto-Hide Top Navigation Bar (fills full width in Landscape, compact menu in Portrait)
+        AnimatedVisibility(
+            visible = showNavBar,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -521,6 +545,7 @@ fun VmDisplayScreen(
                 }
             }
         }
+        }
 
         snapshotStatus?.let { statusText ->
             Row(
@@ -555,7 +580,14 @@ fun VmDisplayScreen(
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
-                            if (pressed.size >= 2) {
+                            if (pressed.size == 1 && !showNavBar) {
+                                val ch = pressed.first()
+                                val dy = ch.position.y - ch.previousPosition.y
+                                if (ch.position.y < 120f && dy > 5f) {
+                                    showNavBar = true
+                                    lastNavInteraction = System.currentTimeMillis()
+                                }
+                            } else if (pressed.size >= 2) {
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 if (kotlin.math.abs(zoomChange - 1f) > 0.015f) {
@@ -683,6 +715,27 @@ fun VmDisplayScreen(
                 )
             }
 
+            if (!showNavBar) {
+                Surface(
+                    color = Color(0x8830343B),
+                    shape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .clickable {
+                            showNavBar = true
+                            lastNavInteraction = System.currentTimeMillis()
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 18.dp, vertical = 5.dp)
+                            .width(36.dp)
+                            .height(3.dp)
+                            .background(Color(0xBBFFFFFF), RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+
             if (zoomScale > 1.05f) {
                 OutlinedButton(
                     onClick = {
@@ -717,11 +770,6 @@ fun VmDisplayScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DockKeyButton(
-                            label = if (trackpadMode) "Trackpad" else "Touch",
-                            selected = trackpadMode,
-                            onClick = { trackpadMode = !trackpadMode }
-                        )
                         DockKeyButton(
                             label = "L-Click",
                             onClick = {

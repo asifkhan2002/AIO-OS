@@ -255,7 +255,8 @@ fun NewVmWizardScreen(
             }
 
             2 -> {
-                var showLinuxCatalog by remember { mutableStateOf(selectedProfile.family == com.aioos.app.vm.OsFamily.LINUX) }
+                var showIsoDownloader by remember { mutableStateOf(true) }
+                var customIsoUrl by remember { mutableStateOf("") }
                 var isDownloadingIso by remember { mutableStateOf(false) }
                 var dlProgress by remember { mutableFloatStateOf(0f) }
                 var dlText by remember { mutableStateOf<String?>(null) }
@@ -272,19 +273,19 @@ fun NewVmWizardScreen(
                 }
 
                 OutlinedButton(
-                    onClick = { showLinuxCatalog = !showLinuxCatalog },
+                    onClick = { showIsoDownloader = !showIsoDownloader },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (showLinuxCatalog) "Hide Official Linux ISO Downloader" else "Download Official Linux ISO (1-Tap)")
+                    Text(if (showIsoDownloader) "Hide Built-in ISO Downloader" else "Download Official Windows / Linux ISO")
                 }
 
-                if (showLinuxCatalog) {
+                if (showIsoDownloader) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Official Linux ISOs (Direct Mirror)", style = MaterialTheme.typography.titleSmall)
+                            Text("Official Windows & Linux ISOs", style = MaterialTheme.typography.titleSmall)
                             com.aioos.app.vm.LinuxIsoCatalog.entries.forEach { entry ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -299,7 +300,7 @@ fun NewVmWizardScreen(
                                         onClick = {
                                             isDownloadingIso = true
                                             dlProgress = 0f
-                                            dlText = "Connecting to ${entry.name}..."
+                                            dlText = "Resolving ${entry.name}..."
                                             dlJob = scope.launch {
                                                 com.aioos.app.vm.IsoDownloader.download(context, entry) { done, total ->
                                                     if (total > 0) {
@@ -335,6 +336,55 @@ fun NewVmWizardScreen(
                                     }
                                 }
                             }
+
+                            OutlinedTextField(
+                                value = customIsoUrl,
+                                onValueChange = { customIsoUrl = it.trim() },
+                                label = { Text("Or Paste Direct .ISO URL (Win/Linux)") },
+                                singleLine = true,
+                                enabled = !isDownloadingIso,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val url = customIsoUrl
+                                    val name = url.substringAfterLast('/').substringBefore('?')
+                                        .ifBlank { "custom_os.iso" }
+                                    isDownloadingIso = true
+                                    dlProgress = 0f
+                                    dlText = "Downloading $name..."
+                                    dlJob = scope.launch {
+                                        com.aioos.app.vm.IsoDownloader.downloadUrl(context, url, name) { done, total ->
+                                            if (total > 0) {
+                                                dlProgress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                                dlText = "$name: ${done / (1024 * 1024)} / ${total / (1024 * 1024)} MB (${(dlProgress * 100).toInt()}%)"
+                                            } else {
+                                                dlText = "$name: ${done / (1024 * 1024)} MB downloaded..."
+                                            }
+                                        }.fold(
+                                            onSuccess = { file ->
+                                                isDownloadingIso = false
+                                                dlText = "Downloaded: ${file.name}"
+                                                val downloadedUri = Uri.fromFile(file)
+                                                isoUri = downloadedUri
+                                                actualSha256 = null
+                                                isInspecting = true
+                                                isoReport = IsoInspector.inspect(context, downloadedUri)
+                                                isInspecting = false
+                                            },
+                                            onFailure = { err ->
+                                                isDownloadingIso = false
+                                                dlText = "Download failed: ${err.message}"
+                                            }
+                                        )
+                                    }
+                                },
+                                enabled = !isDownloadingIso && customIsoUrl.startsWith("http"),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Download Custom ISO Link", fontSize = 11.sp)
+                            }
+
                             if (isDownloadingIso) {
                                 LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.fillMaxWidth())
                                 OutlinedButton(onClick = {
