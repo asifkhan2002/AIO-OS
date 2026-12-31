@@ -106,6 +106,10 @@ fun HomeScreen(
     var updateProgress by remember { mutableFloatStateOf(0f) }
     var updateStatusText by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(isRunning) {
+        vms = VmRepository.listAll(context)
+    }
+
     LaunchedEffect(Unit) {
         UpdateChecker.checkForUpdate().onSuccess { info ->
             if (info != null) {
@@ -289,15 +293,46 @@ fun HomeScreen(
                                         }
                                     }
 
-                                    Button(
-                                        onClick = {
-                                            VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
-                                            onOpenDisplay()
-                                        },
-                                        enabled = !isRunning,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(stringResource(R.string.start_vm))
+                                    if (vm.hasFastSnapshot) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    VmForegroundService.start(
+                                                        context,
+                                                        VmLaunchConfig.fromSpec(vm, loadSnapshot = "fastboot")
+                                                    )
+                                                    onOpenDisplay()
+                                                },
+                                                enabled = !isRunning,
+                                                modifier = Modifier.weight(1.4f)
+                                            ) {
+                                                Text("Fast Resume (<10s)", fontSize = 12.sp, maxLines = 1)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
+                                                    onOpenDisplay()
+                                                },
+                                                enabled = !isRunning,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text("Cold Boot", fontSize = 12.sp, maxLines = 1)
+                                            }
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                VmForegroundService.start(context, VmLaunchConfig.fromSpec(vm))
+                                                onOpenDisplay()
+                                            },
+                                            enabled = !isRunning,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(stringResource(R.string.start_vm))
+                                        }
                                     }
 
                                     Row(

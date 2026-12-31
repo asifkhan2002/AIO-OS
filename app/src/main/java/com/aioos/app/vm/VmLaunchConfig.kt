@@ -34,10 +34,11 @@ data class VmLaunchConfig(
     val isoUri: String? = null,
     val floppyUri: String? = null,
     val bootTarget: BootTarget = BootTarget.INSTALLER_ISO,
-    val ramMb: Int = 128
+    val ramMb: Int = 128,
+    val loadSnapshot: String? = null
 ) {
     companion object {
-        fun fromSpec(spec: VmSpec): VmLaunchConfig = VmLaunchConfig(
+        fun fromSpec(spec: VmSpec, loadSnapshot: String? = null): VmLaunchConfig = VmLaunchConfig(
             vmId = spec.id,
             vmName = spec.name,
             profileId = spec.profileId,
@@ -56,7 +57,8 @@ data class VmLaunchConfig(
             isoUri = spec.isoUri,
             floppyUri = spec.floppyUri,
             bootTarget = spec.bootTarget,
-            ramMb = spec.ramMb
+            ramMb = spec.ramMb,
+            loadSnapshot = loadSnapshot
         )
     }
 }

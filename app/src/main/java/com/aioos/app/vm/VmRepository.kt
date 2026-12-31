@@ -31,7 +31,8 @@ data class VmSpec(
     val bootTarget: BootTarget,
     val diskPath: String,
     val createdAtMs: Long,
-    val resolution: DisplayResolution = DisplayResolution.AUTO
+    val resolution: DisplayResolution = DisplayResolution.AUTO,
+    val hasFastSnapshot: Boolean = false
 )
 
 object VmRepository {
@@ -86,6 +87,7 @@ object VmRepository {
         put("diskPath", s.diskPath)
         put("createdAtMs", s.createdAtMs)
         put("resolution", s.resolution.name)
+        put("hasFastSnapshot", s.hasFastSnapshot)
     }
 
     private fun fromJson(j: JSONObject): VmSpec = VmSpec(
@@ -109,6 +111,7 @@ object VmRepository {
         bootTarget = runCatching { BootTarget.valueOf(j.optString("bootTarget", "INSTALLER_ISO")) }.getOrDefault(BootTarget.INSTALLER_ISO),
         diskPath = j.getString("diskPath"),
         createdAtMs = j.optLong("createdAtMs", 0L),
-        resolution = runCatching { DisplayResolution.valueOf(j.optString("resolution", "AUTO")) }.getOrDefault(DisplayResolution.AUTO)
+        resolution = runCatching { DisplayResolution.valueOf(j.optString("resolution", "AUTO")) }.getOrDefault(DisplayResolution.AUTO),
+        hasFastSnapshot = j.optBoolean("hasFastSnapshot", false)
     )
 }

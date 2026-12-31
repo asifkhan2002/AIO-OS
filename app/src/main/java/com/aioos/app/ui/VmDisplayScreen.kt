@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
@@ -61,11 +62,13 @@ fun VmDisplayScreen(
     onBackToSetup: () -> Unit,
     onStopVm: () -> Unit
 ) {
+    val context = LocalContext.current
     val framebuffer by VmSessionBus.framebuffer.collectAsState()
     val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val fbSize by VmSessionBus.fbSize.collectAsState()
     val isMuted by VmSessionBus.isMuted.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
+    val snapshotStatus by VmSessionBus.snapshotStatus.collectAsState()
 
     var trackpadMode by remember { mutableStateOf(false) }
     var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
@@ -187,6 +190,11 @@ fun VmDisplayScreen(
             OutlinedButton(onClick = { showToolbar = !showToolbar }) {
                 Text(if (showToolbar) "Hide Keys" else "Keys", fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
+            if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
+                OutlinedButton(onClick = { VmForegroundService.saveFastSnapshot(context) }) {
+                    Text("Fast Save", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+            }
             FilledTonalButton(
                 onClick = onStopVm,
                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -194,6 +202,27 @@ fun VmDisplayScreen(
                 )
             ) {
                 Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+            }
+        }
+
+        snapshotStatus?.let { statusText ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF263238))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = statusText,
+                    color = Color(0xFF80CBC4),
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = { VmSessionBus.setSnapshotStatus(null) }) {
+                    Text("OK", fontSize = 10.sp)
+                }
             }
         }
 

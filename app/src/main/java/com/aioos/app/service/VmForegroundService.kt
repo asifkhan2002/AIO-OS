@@ -61,6 +61,9 @@ object VmSessionBus {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _snapshotStatus = MutableStateFlow<String?>(null)
+    val snapshotStatus: StateFlow<String?> = _snapshotStatus.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -76,6 +79,7 @@ object VmSessionBus {
     fun setRunning(running: Boolean) { _isRunning.value = running }
     fun setConfig(config: VmLaunchConfig) { _activeConfig.value = config }
     fun setLastError(err: String?) { _lastError.value = err }
+    fun setSnapshotStatus(status: String?) { _snapshotStatus.value = status }
     fun appendLog(line: String) { _logs.value = (_logs.value + line).takeLast(350) }
     fun clearLogs() { _logs.value = emptyList() }
     fun updateVncStatus(status: String) { _vncStatus.value = status }
@@ -136,6 +140,10 @@ class VmForegroundService : Service() {
                 sendMonitorCommand("system_powerdown")
                 return START_NOT_STICKY
             }
+            ACTION_SAVE_SNAPSHOT -> {
+                saveFastSnapshot("fastboot")
+                return START_NOT_STICKY
+            }
             ACTION_START -> {
                 val cfg = VmLaunchConfig(
                     vmId = intent.getStringExtra(EXTRA_VM_ID),
@@ -174,8 +182,10 @@ class VmForegroundService : Service() {
                     bootTarget = runCatching {
                         BootTarget.valueOf(intent.getStringExtra(EXTRA_BOOT_TARGET) ?: BootTarget.INSTALLER_ISO.name)
                     }.getOrDefault(BootTarget.INSTALLER_ISO),
-                    ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 6144)
+                    ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 6144),
+                    loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT)
                 )
+                VmSessionBus.setSnapshotStatus(null)
                 VmSessionBus.setConfig(cfg)
                 startForegroundCompat("${cfg.vmName} (${cfg.arch.name})")
                 startQemu(cfg)
@@ -387,14 +397,18 @@ class VmForegroundService : Service() {
                         add("-drive"); add("file=$floppyPath,format=raw,if=floppy,index=0,readonly=on")
                     }
 
-                    // Boot order
+                    // Boot order (skip SeaBIOS splash delay for faster cold boot)
                     if (cfg.arch != QemuArch.AARCH64) {
                         val bootOrder = when {
                             floppyPath != null && cfg.bootTarget == BootTarget.INSTALLER_ISO -> "order=adc"
                             isoPath != null && cfg.bootTarget == BootTarget.INSTALLER_ISO -> "order=dc"
                             else -> "order=cd"
                         }
-                        add("-boot"); add(bootOrder)
+                        add("-boot"); add("$bootOrder,menu=off,splash-time=0")
+                    }
+
+                    if (!cfg.loadSnapshot.isNullOrBlank()) {
+                        add("-loadvm"); add(cfg.loadSnapshot)
                     }
 
                     // Absolute pointer for XP+ (Win95/98 use PS/2 mouse)
@@ -503,6 +517,64 @@ class VmForegroundService : Service() {
         }
     }
 
+    private fun saveFastSnapshot(snapName: String) {
+        serviceScope.launch(Dispatchers.IO) {
+            val mon = File(cacheDir, "aio_mon.sock")
+            if (!mon.exists()) {
+                VmSessionBus.setSnapshotStatus("Snapshot failed: VM monitor not ready.")
+                return@launch
+            }
+            VmSessionBus.setSnapshotStatus("Saving Fast Boot snapshot...")
+            runCatching {
+                LocalSocket().use { sock ->
+                    sock.connect(LocalSocketAddress(mon.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
+                    sock.soTimeout = 60_000
+                    val inp = sock.inputStream
+                    val out = sock.outputStream
+                    out.write("savevm $snapName\n".toByteArray(Charsets.US_ASCII))
+                    out.flush()
+
+                    val buf = ByteArray(1024)
+                    val sb = StringBuilder()
+                    var prompts = 0
+                    val deadline = System.currentTimeMillis() + 60_000
+                    while (System.currentTimeMillis() < deadline) {
+                        val n = inp.read(buf)
+                        if (n <= 0) break
+                        val chunk = String(buf, 0, n, Charsets.US_ASCII)
+                        sb.append(chunk)
+                        prompts = sb.toString().split("(qemu)").size - 1
+                        if (prompts >= 2) break
+                    }
+                    val reply = sb.toString()
+                    VmSessionBus.appendLog("Monitor savevm reply: ${reply.trim()}")
+                    val errLine = reply.lines().firstOrNull {
+                        it.contains("Error", ignoreCase = true) || it.contains("failed", ignoreCase = true)
+                    }
+                    if (errLine != null) {
+                        VmSessionBus.setSnapshotStatus("Snapshot failed: ${errLine.trim()}")
+                    } else {
+                        val vmId = VmSessionBus.activeConfig.value.vmId
+                        if (!vmId.isNullOrBlank()) {
+                            val spec = com.aioos.app.vm.VmRepository.listAll(this@VmForegroundService)
+                                .firstOrNull { it.id == vmId }
+                            if (spec != null) {
+                                com.aioos.app.vm.VmRepository.save(
+                                    this@VmForegroundService,
+                                    spec.copy(hasFastSnapshot = true)
+                                )
+                            }
+                        }
+                        VmSessionBus.setSnapshotStatus("Fast Boot Saved! Next launch resumes in <10s.")
+                    }
+                }
+            }.onFailure { err ->
+                VmSessionBus.setSnapshotStatus("Snapshot failed: ${err.message}")
+                VmSessionBus.appendLog("saveFastSnapshot error: ${err.message}")
+            }
+        }
+    }
+
     private fun closeOpenPfds() {
         openPfds.forEach { runCatching { it.close() } }
         openPfds.clear()
@@ -545,6 +617,7 @@ class VmForegroundService : Service() {
         const val ACTION_START = "com.aioos.app.ACTION_START_VM"
         const val ACTION_STOP = "com.aioos.app.ACTION_STOP_VM"
         const val ACTION_POWERDOWN = "com.aioos.app.ACTION_POWERDOWN_VM"
+        const val ACTION_SAVE_SNAPSHOT = "com.aioos.app.ACTION_SAVE_SNAPSHOT"
         const val EXTRA_VM_ID = "extra_vm_id"
         const val EXTRA_VM_NAME = "extra_vm_name"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
@@ -564,6 +637,7 @@ class VmForegroundService : Service() {
         const val EXTRA_FLOPPY_URI = "extra_floppy_uri"
         const val EXTRA_BOOT_TARGET = "extra_boot_target"
         const val EXTRA_RAM_MB = "extra_ram_mb"
+        const val EXTRA_LOAD_SNAPSHOT = "extra_load_snapshot"
 
         fun start(context: Context, config: VmLaunchConfig) {
             val intent = Intent(context, VmForegroundService::class.java).apply {
@@ -587,8 +661,16 @@ class VmForegroundService : Service() {
                 putExtra(EXTRA_FLOPPY_URI, config.floppyUri)
                 putExtra(EXTRA_BOOT_TARGET, config.bootTarget.name)
                 putExtra(EXTRA_RAM_MB, config.ramMb)
+                putExtra(EXTRA_LOAD_SNAPSHOT, config.loadSnapshot)
             }
             context.startForegroundService(intent)
+        }
+
+        fun saveFastSnapshot(context: Context) {
+            val intent = Intent(context, VmForegroundService::class.java).apply {
+                action = ACTION_SAVE_SNAPSHOT
+            }
+            context.startService(intent)
         }
 
         fun powerDown(context: Context) {
