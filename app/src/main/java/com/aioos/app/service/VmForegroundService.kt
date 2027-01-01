@@ -70,6 +70,9 @@ object VmSessionBus {
     private val _serverClipboard = MutableStateFlow<String?>(null)
     val serverClipboard: StateFlow<String?> = _serverClipboard.asStateFlow()
 
+    private val _isRemoteMirror = MutableStateFlow(false)
+    val isRemoteMirror: StateFlow<Boolean> = _isRemoteMirror.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -83,6 +86,7 @@ object VmSessionBus {
     }
 
     fun setRunning(running: Boolean) { _isRunning.value = running }
+    fun setRemoteMirror(remote: Boolean) { _isRemoteMirror.value = remote }
     fun setPaused(paused: Boolean) { _isPaused.value = paused }
     fun setConfig(config: VmLaunchConfig) { _activeConfig.value = config }
     fun setLastError(err: String?) { _lastError.value = err }
@@ -176,6 +180,15 @@ class VmForegroundService : Service() {
                 saveFastSnapshot("fastboot")
                 return START_NOT_STICKY
             }
+            ACTION_START_REMOTE -> {
+                val name = intent.getStringExtra(EXTRA_VM_NAME)?.takeIf { it.isNotBlank() } ?: "PC Mirror"
+                val host = intent.getStringExtra(EXTRA_REMOTE_HOST)?.trim() ?: ""
+                val port = intent.getIntExtra(EXTRA_REMOTE_PORT, 5900).coerceIn(1, 65535)
+                val password = intent.getStringExtra(EXTRA_REMOTE_PASSWORD)
+                if (host.isNotBlank()) {
+                    startRemoteMirror(name, host, port, password)
+                }
+            }
             ACTION_START -> {
                 val cfg = VmLaunchConfig(
                     vmId = intent.getStringExtra(EXTRA_VM_ID),
@@ -217,6 +230,7 @@ class VmForegroundService : Service() {
                     ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 8192),
                     loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT)
                 )
+                VmSessionBus.setRemoteMirror(false)
                 VmSessionBus.setSnapshotStatus(null)
                 VmSessionBus.setPaused(false)
                 VmSessionBus.setConfig(cfg)
@@ -628,6 +642,34 @@ class VmForegroundService : Service() {
         openPfds.clear()
     }
 
+    private fun startRemoteMirror(name: String, host: String, port: Int, password: String?) {
+        stopVm()
+        VmSessionBus.clearLogs()
+        VmSessionBus.setLastError(null)
+        VmSessionBus.setSnapshotStatus(null)
+        VmSessionBus.setPaused(false)
+        VmSessionBus.setRemoteMirror(true)
+        VmSessionBus.setConfig(VmLaunchConfig(vmName = name))
+        VmSessionBus.setRunning(true)
+        startForegroundCompat("PC Mirror: $name ($host:$port)")
+        runnerJob = scope.launch {
+            try {
+                vncClient.connectTcpAndStream(host, port, password) { line ->
+                    VmSessionBus.appendLog(line)
+                }
+            } finally {
+                val st = vncClient.status.value
+                if (st.contains("error", ignoreCase = true) || st.contains("failed", ignoreCase = true) || st.contains("rejected", ignoreCase = true)) {
+                    VmSessionBus.setLastError(st)
+                }
+                vncClient.reset()
+                VmSessionBus.setRemoteMirror(false)
+                VmSessionBus.setRunning(false)
+                stopSelf()
+            }
+        }
+    }
+
     private fun stopVm() {
         val pid = qemuPid
         if (pid > 0) {
@@ -639,8 +681,9 @@ class VmForegroundService : Service() {
         closeOpenPfds()
         vncClient.reset()
         VmSessionBus.setPaused(false)
+        VmSessionBus.setRemoteMirror(false)
         VmSessionBus.setRunning(false)
-        VmSessionBus.appendLog("QEMU stopped by user.")
+        VmSessionBus.appendLog("Session stopped by user.")
     }
 
     override fun onDestroy() {
@@ -664,6 +707,7 @@ class VmForegroundService : Service() {
         private const val CHANNEL_ID = "aio_os_vm_channel"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.aioos.app.ACTION_START_VM"
+        const val ACTION_START_REMOTE = "com.aioos.app.ACTION_START_REMOTE_MIRROR"
         const val ACTION_STOP = "com.aioos.app.ACTION_STOP_VM"
         const val ACTION_POWERDOWN = "com.aioos.app.ACTION_POWERDOWN_VM"
         const val ACTION_PAUSE_VM = "com.aioos.app.ACTION_PAUSE_VM"
@@ -671,6 +715,9 @@ class VmForegroundService : Service() {
         const val ACTION_SAVE_SNAPSHOT = "com.aioos.app.ACTION_SAVE_SNAPSHOT"
         const val EXTRA_VM_ID = "extra_vm_id"
         const val EXTRA_VM_NAME = "extra_vm_name"
+        const val EXTRA_REMOTE_HOST = "extra_remote_host"
+        const val EXTRA_REMOTE_PORT = "extra_remote_port"
+        const val EXTRA_REMOTE_PASSWORD = "extra_remote_password"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
         const val EXTRA_ARCH = "extra_arch"
         const val EXTRA_MACHINE = "extra_machine"
@@ -689,6 +736,17 @@ class VmForegroundService : Service() {
         const val EXTRA_BOOT_TARGET = "extra_boot_target"
         const val EXTRA_RAM_MB = "extra_ram_mb"
         const val EXTRA_LOAD_SNAPSHOT = "extra_load_snapshot"
+
+        fun startRemote(context: Context, name: String, host: String, port: Int, password: String?) {
+            val intent = Intent(context, VmForegroundService::class.java).apply {
+                action = ACTION_START_REMOTE
+                putExtra(EXTRA_VM_NAME, name)
+                putExtra(EXTRA_REMOTE_HOST, host)
+                putExtra(EXTRA_REMOTE_PORT, port)
+                putExtra(EXTRA_REMOTE_PASSWORD, password)
+            }
+            context.startForegroundService(intent)
+        }
 
         fun start(context: Context, config: VmLaunchConfig) {
             val intent = Intent(context, VmForegroundService::class.java).apply {

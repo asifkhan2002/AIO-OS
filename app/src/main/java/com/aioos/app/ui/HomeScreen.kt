@@ -94,11 +94,19 @@ fun HomeScreen(
     var currentTheme by remember { mutableStateOf(com.aioos.app.vm.ThemeHelper.getTheme(context)) }
 
     val isRunning by VmSessionBus.isRunning.collectAsState()
+    val isRemoteMirror by VmSessionBus.isRemoteMirror.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
     val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val lastError by VmSessionBus.lastError.collectAsState()
     val logs by VmSessionBus.logs.collectAsState()
     val logListState = rememberLazyListState()
+
+    var remotePcs by remember { mutableStateOf(com.aioos.app.vm.RemotePcRepository.listAll(context)) }
+    var pcName by remember { mutableStateOf("") }
+    var pcHost by remember { mutableStateOf("") }
+    var pcPort by remember { mutableStateOf("5900") }
+    var pcPassword by remember { mutableStateOf("") }
+    var showPcPassword by remember { mutableStateOf(false) }
 
     var snapshotVm by remember { mutableStateOf<VmSpec?>(null) }
     var snapshotOutput by remember { mutableStateOf("") }
@@ -267,15 +275,15 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Running: ${activeConfig.vmName}",
+                            text = if (isRemoteMirror) "Mirroring: ${activeConfig.vmName}" else "Running: ${activeConfig.vmName}",
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = if (isPaused) "PAUSED" else vncStatus,
+                            text = if (isPaused && !isRemoteMirror) "PAUSED" else vncStatus,
                             fontSize = 11.sp,
-                            color = if (isPaused) Color(0xFFE65100) else Color(0xFF2E7D32),
+                            color = if (isPaused && !isRemoteMirror) Color(0xFFE65100) else Color(0xFF2E7D32),
                             maxLines = 1
                         )
                     }
@@ -290,41 +298,52 @@ fun HomeScreen(
                         ) {
                             Text("Display", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
-                        OutlinedButton(
-                            onClick = {
-                                if (isPaused) VmForegroundService.resumeVm(context)
-                                else VmForegroundService.pauseVm(context)
-                            },
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text(if (isPaused) "Resume" else "Pause", fontSize = 11.sp, maxLines = 1, softWrap = false)
-                        }
-                        OutlinedButton(
-                            onClick = { VmForegroundService.powerDown(context) },
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text("ACPI Off", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        if (!isRemoteMirror) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (isPaused) VmForegroundService.resumeVm(context)
+                                    else VmForegroundService.pauseVm(context)
+                                },
+                                modifier = Modifier.weight(1f).height(34.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(if (isPaused) "Resume" else "Pause", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = { VmForegroundService.powerDown(context) },
+                                modifier = Modifier.weight(1f).height(34.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("ACPI Off", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
                         }
                         Button(
                             onClick = { VmForegroundService.stop(context) },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.weight(0.8f).height(34.dp),
+                            modifier = Modifier.weight(if (isRemoteMirror) 1f else 0.8f).height(34.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text("Kill", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            Text(if (isRemoteMirror) "Disconnect" else "Kill", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
         }
 
-        TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${stringResource(R.string.tab_vms)} (${vms.size})", fontSize = 12.sp) })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.tab_logs), fontSize = 12.sp) })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.tab_settings), fontSize = 12.sp) })
-            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.tab_about), fontSize = 12.sp) })
+        val visualTabIndex = when (selectedTab) {
+            0 -> 0
+            4 -> 1
+            1 -> 2
+            2 -> 3
+            3 -> 4
+            else -> 0
+        }
+        TabRow(selectedTabIndex = visualTabIndex) {
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${stringResource(R.string.tab_vms)} (${vms.size})", fontSize = 11.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("PC Cast", fontSize = 11.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.tab_logs), fontSize = 11.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.tab_settings), fontSize = 11.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.tab_about), fontSize = 11.sp, maxLines = 1, softWrap = false) })
         }
 
         when (selectedTab) {
@@ -816,6 +835,195 @@ fun HomeScreen(
                             exportStatus?.let {
                                 Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                             }
+                        }
+                    }
+                }
+            }
+
+            4 -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("PC / Laptop Mirror & Control", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Mirror and control any Windows, Linux, or macOS PC over Wi-Fi or Phone Hotspot with full touch, trackpad, keyboard, and clipboard sync.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedTextField(
+                                value = pcName,
+                                onValueChange = { pcName = it },
+                                label = { Text("PC Name (optional)") },
+                                placeholder = { Text("My Laptop") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = pcHost,
+                                    onValueChange = { pcHost = it },
+                                    label = { Text("PC IP Address") },
+                                    placeholder = { Text("192.168.1.100") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(2f)
+                                )
+                                OutlinedTextField(
+                                    value = pcPort,
+                                    onValueChange = { pcPort = it.filter { ch -> ch.isDigit() } },
+                                    label = { Text("Port") },
+                                    placeholder = { Text("5900") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedTextField(
+                                value = pcPassword,
+                                onValueChange = { pcPassword = it },
+                                label = { Text("VNC Password (optional)") },
+                                singleLine = true,
+                                visualTransformation = if (showPcPassword) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    TextButton(onClick = { showPcPassword = !showPcPassword }) {
+                                        Text(if (showPcPassword) "Hide" else "Show", fontSize = 11.sp)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val host = pcHost.trim()
+                                        val port = pcPort.toIntOrNull()?.coerceIn(1, 65535) ?: 5900
+                                        val name = pcName.trim().ifBlank { host }
+                                        if (host.isNotBlank()) {
+                                            VmForegroundService.startRemote(
+                                                context = context,
+                                                name = name,
+                                                host = host,
+                                                port = port,
+                                                password = pcPassword.ifBlank { null }
+                                            )
+                                            onOpenDisplay()
+                                        }
+                                    },
+                                    enabled = pcHost.trim().isNotBlank() && !isRunning,
+                                    modifier = Modifier.weight(1.5f)
+                                ) {
+                                    Text("Connect & Mirror", maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val host = pcHost.trim()
+                                        val port = pcPort.toIntOrNull()?.coerceIn(1, 65535) ?: 5900
+                                        val name = pcName.trim().ifBlank { host }
+                                        if (host.isNotBlank()) {
+                                            remotePcs = com.aioos.app.vm.RemotePcRepository.save(
+                                                context,
+                                                com.aioos.app.vm.RemotePcProfile(
+                                                    name = name,
+                                                    host = host,
+                                                    port = port,
+                                                    password = pcPassword
+                                                )
+                                            )
+                                        }
+                                    },
+                                    enabled = pcHost.trim().isNotBlank(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Save PC", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+
+                    if (remotePcs.isNotEmpty()) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Saved PCs", style = MaterialTheme.typography.titleSmall)
+                                remotePcs.forEach { pc ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(pc.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                            Text("${pc.host}:${pc.port}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                VmForegroundService.startRemote(
+                                                    context = context,
+                                                    name = pc.name,
+                                                    host = pc.host,
+                                                    port = pc.port,
+                                                    password = pc.password.ifBlank { null }
+                                                )
+                                                onOpenDisplay()
+                                            },
+                                            enabled = !isRunning,
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Mirror", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                remotePcs = com.aioos.app.vm.RemotePcRepository.delete(context, pc.id)
+                                            },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Del", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Quick Setup Guide (Any OS)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "• Windows: Install TightVNC or TigerVNC Server, set a password, allow port 5900 in Windows Firewall, and check your Wi-Fi IP with 'ipconfig'.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "• Linux: Run 'x11vnc -display :0 -usepw' (or enable Desktop Sharing in GNOME/KDE Settings) and check IP with 'hostname -I'.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "• macOS: System Settings → General → Sharing → Turn ON 'Screen Sharing' → Computer Settings → allow VNC viewers with password.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Tip: Connect phone & PC to the same Wi-Fi (or turn on your phone's Hotspot and connect your PC to it).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }

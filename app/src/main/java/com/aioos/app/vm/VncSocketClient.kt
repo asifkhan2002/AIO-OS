@@ -18,13 +18,19 @@ import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.DESKeySpec
 
 /**
- * RFB 3.8 VNC client over a local Unix-domain socket (-display vnc=unix:<path>).
- * Supports SecurityType None (1), Raw (0), CopyRect (1), DesktopSize (-223),
- * and outbound PointerEvent (5) + KeyEvent (4).
+ * RFB 3.8 VNC client over a local Unix-domain socket (-display vnc=unix:<path>)
+ * or a TCP socket (host:port) for PC/Laptop screen mirroring.
+ * Supports SecurityType None (1) and VncAuth (2), Raw (0), CopyRect (1),
+ * DesktopSize (-223), and outbound PointerEvent (5) + KeyEvent (4).
  */
 class VncSocketClient {
 
@@ -67,51 +73,143 @@ class VncSocketClient {
             )
             val input = DataInputStream(BufferedInputStream(socket.inputStream, 131072))
             val output = DataOutputStream(socket.outputStream)
-            outputStream = output
+            runRfbSession(input, output, password = null, onLog = onLog)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            _status.value = "VNC error: ${t.message}"
+            onLog("VNC error: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            outputStream = null
+            runCatching { socket.close() }
+        }
+    }
 
-            // 1. Server ProtocolVersion (12 bytes)
-            val versionBytes = ByteArray(12)
-            input.readFully(versionBytes)
-            val serverVer = String(versionBytes, Charsets.US_ASCII).trim()
-            onLog("VNC server handshake: $serverVer")
+    suspend fun connectTcpAndStream(
+        host: String,
+        port: Int,
+        password: String?,
+        onLog: (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val socket = Socket()
+        try {
+            _status.value = "Connecting to $host:$port..."
+            onLog("Connecting to PC VNC at $host:$port...")
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(host, port), 8000)
+            val input = DataInputStream(BufferedInputStream(socket.inputStream, 131072))
+            val output = DataOutputStream(socket.outputStream)
+            runRfbSession(input, output, password = password, onLog = onLog)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            _status.value = "Connection error: ${t.message}"
+            onLog("PC Mirror error: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            outputStream = null
+            runCatching { socket.close() }
+        }
+    }
 
-            output.write("RFB 003.008\n".toByteArray(Charsets.US_ASCII))
-            output.flush()
-
-            // 2. Security types
-            val numSecTypes = input.readUnsignedByte()
-            if (numSecTypes == 0) {
-                val errLen = input.readInt()
-                val errBytes = ByteArray(errLen)
-                input.readFully(errBytes)
-                val msg = String(errBytes, Charsets.UTF_8)
-                _status.value = "VNC rejected: $msg"
-                onLog("VNC rejected: $msg")
-                return@withContext
+    private fun encryptVncChallenge(challenge: ByteArray, password: String): ByteArray {
+        val keyBytes = ByteArray(8)
+        val passBytes = password.toByteArray(Charsets.ISO_8859_1)
+        for (i in 0 until minOf(8, passBytes.size)) {
+            val b = passBytes[i].toInt() and 0xFF
+            var rev = 0
+            for (bit in 0 until 8) {
+                if ((b and (1 shl bit)) != 0) {
+                    rev = rev or (1 shl (7 - bit))
+                }
             }
-            val secTypes = ByteArray(numSecTypes)
-            input.readFully(secTypes)
-            if (!secTypes.contains(1.toByte())) {
-                _status.value = "VNC server does not offer None(1) auth"
-                onLog("VNC error: SecurityType None(1) not supported.")
-                return@withContext
+            keyBytes[i] = rev.toByte()
+        }
+        val keySpec = DESKeySpec(keyBytes)
+        val key = SecretKeyFactory.getInstance("DES").generateSecret(keySpec)
+        val cipher = Cipher.getInstance("DES/ECB/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return cipher.doFinal(challenge)
+    }
+
+    private suspend fun runRfbSession(
+        input: DataInputStream,
+        output: DataOutputStream,
+        password: String?,
+        onLog: (String) -> Unit
+    ) {
+        outputStream = output
+
+        // 1. Server ProtocolVersion (12 bytes)
+        val versionBytes = ByteArray(12)
+        input.readFully(versionBytes)
+        val serverVer = String(versionBytes, Charsets.US_ASCII).trim()
+        onLog("VNC server handshake: $serverVer")
+
+        output.write("RFB 003.008\n".toByteArray(Charsets.US_ASCII))
+        output.flush()
+
+        // 2. Security types
+        val numSecTypes = input.readUnsignedByte()
+        if (numSecTypes == 0) {
+            val errLen = input.readInt()
+            val errBytes = ByteArray(errLen)
+            input.readFully(errBytes)
+            val msg = String(errBytes, Charsets.UTF_8)
+            _status.value = "VNC rejected: $msg"
+            onLog("VNC rejected: $msg")
+            return
+        }
+        val secTypes = ByteArray(numSecTypes)
+        input.readFully(secTypes)
+        val hasNone = secTypes.contains(1.toByte())
+        val hasVncAuth = secTypes.contains(2.toByte())
+
+        when {
+            hasNone && password.isNullOrEmpty() -> {
+                output.writeByte(1)
+                output.flush()
             }
-            output.writeByte(1)
-            output.flush()
-
-            // 3. SecurityResult
-            val secResult = input.readInt()
-            if (secResult != 0) {
-                _status.value = "VNC auth failed ($secResult)"
-                onLog("VNC SecurityResult failed: $secResult")
-                return@withContext
+            hasVncAuth -> {
+                output.writeByte(2)
+                output.flush()
+                val challenge = ByteArray(16)
+                input.readFully(challenge)
+                val response = encryptVncChallenge(challenge, password ?: "")
+                output.write(response)
+                output.flush()
             }
+            hasNone -> {
+                output.writeByte(1)
+                output.flush()
+            }
+            else -> {
+                _status.value = "Unsupported VNC auth (${secTypes.joinToString()})"
+                onLog("VNC error: Only None(1) and VncAuth(2) are supported.")
+                return
+            }
+        }
 
-            // 4. ClientInit (shared = 1)
-            output.writeByte(1)
-            output.flush()
+        // 3. SecurityResult
+        val secResult = input.readInt()
+        if (secResult != 0) {
+            val reason = runCatching {
+                if (input.available() >= 4) {
+                    val len = input.readInt().coerceIn(0, 1024)
+                    val b = ByteArray(len)
+                    input.readFully(b)
+                    ": " + String(b, Charsets.UTF_8)
+                } else ""
+            }.getOrDefault("")
+            _status.value = "VNC auth failed (check password)$reason"
+            onLog("VNC SecurityResult failed ($secResult)$reason")
+            return
+        }
 
-            // 5. ServerInit
+        // 4. ClientInit (shared = 1)
+        output.writeByte(1)
+        output.flush()
+
+        // 5. ServerInit
             var fbWidth = input.readUnsignedShort().coerceAtLeast(1)
             var fbHeight = input.readUnsignedShort().coerceAtLeast(1)
             val serverPixelFormat = ByteArray(16)
@@ -276,15 +374,6 @@ class VncSocketClient {
                 }
                 delay(50) // 20 FPS cap to reduce TCG CPU overhead
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            _status.value = "VNC error: ${t.message}"
-            onLog("VNC error: ${t.javaClass.simpleName}: ${t.message}")
-        } finally {
-            outputStream = null
-            runCatching { socket.close() }
-        }
     }
 
     fun sendPointerEvent(scope: CoroutineScope, x: Int, y: Int, buttonMask: Int) {
