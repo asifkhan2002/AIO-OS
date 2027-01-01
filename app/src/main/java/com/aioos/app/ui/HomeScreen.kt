@@ -210,24 +210,43 @@ fun HomeScreen(
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    val batText = if (batLevel >= 0) " • ${batLevel}% (${"%.0f".format(batTempC)}°C)" else ""
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1
-                    )
-                    val batText = if (batLevel >= 0) " | ${batLevel}% (${"%.0f".format(batTempC)}°C)" else ""
-                    Text(
-                        text = "RAM: ${hwInfo.availableRamMb}/${hwInfo.totalRamMb} MB | ${"%.1f".format(hwInfo.freeStorageGb)} GB$batText",
+                        text = "RAM ${hwInfo.availableRamMb}/${hwInfo.totalRamMb} MB • ${"%.1f".format(hwInfo.freeStorageGb)} GB free$batText",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
             }
             Button(
                 onClick = onNewVm,
+                shape = RoundedCornerShape(12.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text(stringResource(R.string.new_vm), maxLines = 1, softWrap = false)
+                Text("+ ${stringResource(R.string.new_vm)}", maxLines = 1, softWrap = false)
             }
         }
 
@@ -377,32 +396,77 @@ fun HomeScreen(
                     ) {
                         items(vms, key = { it.id }) { vm ->
                             val profile = WindowsProfiles.byId(vm.profileId)
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            var showHardwareConfig by remember(vm.id) { mutableStateOf(false) }
+                            val isWindows = profile.family == com.aioos.app.vm.OsFamily.WINDOWS
+                            androidx.compose.material3.ElevatedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(vm.name, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            profile.supportStatus.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            androidx.compose.material3.Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (isWindows) Color(0xFF0284C7) else Color(0xFFEA580C)
+                                            ) {
+                                                Text(
+                                                    text = if (isWindows) "WIN" else "LINUX",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = vm.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        androidx.compose.material3.Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = profile.supportStatus.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                     Text(
-                                        "${vm.arch.name} | ${vm.ramMb} MB RAM | ${vm.cpuCores} CPU | " +
-                                            "${vm.diskSizeGb} GB (${vm.diskInterface.label}) | ${vm.firmware.name} | ${vm.nic.name}",
-                                        style = MaterialTheme.typography.bodySmall
+                                        "${vm.arch.name} • ${vm.ramMb / 1024} GB RAM • ${vm.cpuCores} CPU • " +
+                                            "${vm.diskSizeGb} GB (${vm.diskInterface.label}) • ${vm.resolution.label}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     vm.isoName?.let {
-                                        Text("ISO: $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                        Text(
+                                            "ISO: $it",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1
+                                        )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         BootTarget.entries.forEach { target ->
                                             FilterChip(
                                                 selected = vm.bootTarget == target,
@@ -414,49 +478,63 @@ fun HomeScreen(
                                                 label = { Text(target.label, fontSize = 10.sp) }
                                             )
                                         }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("RAM:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
-                                        listOf(1024, 2048, 3072, 4096, 6144, 8192).forEach { mb ->
-                                            FilterChip(
-                                                selected = vm.ramMb == mb,
-                                                enabled = !isRunning,
-                                                onClick = {
-                                                    val updated = vm.copy(ramMb = mb)
-                                                    VmRepository.save(context, updated)
-                                                    vms = VmRepository.listAll(context)
-                                                },
-                                                label = { Text("${mb / 1024}GB", fontSize = 10.sp) }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        TextButton(
+                                            onClick = { showHardwareConfig = !showHardwareConfig },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                if (showHardwareConfig) "Hide Config ▲" else "Configure ▼",
+                                                fontSize = 11.sp
                                             )
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Display:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
-                                        com.aioos.app.vm.DisplayResolution.entries.forEach { res ->
-                                            FilterChip(
-                                                selected = vm.resolution == res,
-                                                enabled = !isRunning,
-                                                onClick = {
-                                                    val updated = vm.copy(resolution = res)
-                                                    VmRepository.save(context, updated)
-                                                    vms = VmRepository.listAll(context)
-                                                },
-                                                label = { Text(res.label, fontSize = 10.sp) }
-                                            )
+                                    if (showHardwareConfig) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("RAM:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                                listOf(1024, 2048, 3072, 4096, 6144, 8192).forEach { mb ->
+                                                    FilterChip(
+                                                        selected = vm.ramMb == mb,
+                                                        enabled = !isRunning,
+                                                        onClick = {
+                                                            val updated = vm.copy(ramMb = mb)
+                                                            VmRepository.save(context, updated)
+                                                            vms = VmRepository.listAll(context)
+                                                        },
+                                                        label = { Text("${mb / 1024}GB", fontSize = 10.sp) }
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("Display:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                                com.aioos.app.vm.DisplayResolution.entries.forEach { res ->
+                                                    FilterChip(
+                                                        selected = vm.resolution == res,
+                                                        enabled = !isRunning,
+                                                        onClick = {
+                                                            val updated = vm.copy(resolution = res)
+                                                            VmRepository.save(context, updated)
+                                                            vms = VmRepository.listAll(context)
+                                                        },
+                                                        label = { Text(res.label, fontSize = 10.sp) }
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -474,6 +552,7 @@ fun HomeScreen(
                                                     onOpenDisplay()
                                                 },
                                                 enabled = !isRunning,
+                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.weight(1.4f)
                                             ) {
                                                 Text("Fast Resume (<10s)", fontSize = 12.sp, maxLines = 1)
@@ -484,6 +563,7 @@ fun HomeScreen(
                                                     onOpenDisplay()
                                                 },
                                                 enabled = !isRunning,
+                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Text("Cold Boot", fontSize = 12.sp, maxLines = 1)
@@ -496,6 +576,7 @@ fun HomeScreen(
                                                 onOpenDisplay()
                                             },
                                             enabled = !isRunning,
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(stringResource(R.string.start_vm))
@@ -514,21 +595,10 @@ fun HomeScreen(
                                                 vms = VmRepository.listAll(context)
                                             },
                                             enabled = !isRunning,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                                         ) {
-                                            Text("CPU+", fontSize = 11.sp, maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                val nextRam = if (vm.ramMb >= 8192) 1024 else (vm.ramMb + 1024).coerceAtMost(8192)
-                                                val updated = vm.copy(ramMb = nextRam)
-                                                VmRepository.save(context, updated)
-                                                vms = VmRepository.listAll(context)
-                                            },
-                                            enabled = !isRunning,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("RAM+", fontSize = 11.sp, maxLines = 1)
+                                            Text("CPU: ${vm.cpuCores}", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -564,7 +634,7 @@ fun HomeScreen(
                                             modifier = Modifier.weight(1f),
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                                         ) {
-                                            Text("Del", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                            Text("Del", fontSize = 11.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }

@@ -82,8 +82,41 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.LIGHT -> false
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
+            val aioDarkColors = darkColorScheme(
+                primary = Color(0xFF38BDF8),
+                onPrimary = Color(0xFF041E2F),
+                primaryContainer = Color(0xFF0C4A6E),
+                onPrimaryContainer = Color(0xFFE0F2FE),
+                secondary = Color(0xFF818CF8),
+                onSecondary = Color(0xFF1E1B4B),
+                secondaryContainer = Color(0xFF1E293B),
+                onSecondaryContainer = Color(0xFFE2E8F0),
+                background = Color(0xFF090D16),
+                surface = Color(0xFF0F172A),
+                surfaceVariant = Color(0xFF1E293B),
+                onBackground = Color(0xFFF1F5F9),
+                onSurface = Color(0xFFF1F5F9),
+                onSurfaceVariant = Color(0xFF94A3B8),
+                error = Color(0xFFF87171)
+            )
+            val aioLightColors = lightColorScheme(
+                primary = Color(0xFF0284C7),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFE0F2FE),
+                onPrimaryContainer = Color(0xFF0C4A6E),
+                secondary = Color(0xFF4F46E5),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE2E8F0),
+                onSecondaryContainer = Color(0xFF0F172A),
+                background = Color(0xFFF8FAFC),
+                surface = Color.White,
+                surfaceVariant = Color(0xFFF1F5F9),
+                onBackground = Color(0xFF0F172A),
+                onSurface = Color(0xFF0F172A),
+                onSurfaceVariant = Color(0xFF475569)
+            )
             MaterialTheme(
-                colorScheme = if (useDark) darkColorScheme() else lightColorScheme()
+                colorScheme = if (useDark) aioDarkColors else aioLightColors
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AioOsRoot(

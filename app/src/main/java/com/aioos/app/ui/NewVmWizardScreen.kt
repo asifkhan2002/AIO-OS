@@ -124,8 +124,10 @@ fun NewVmWizardScreen(
                 isoReport = report
                 isInspecting = false
                 report.suggestedProfileId?.let { id ->
-                    applyProfile(WindowsProfiles.byId(id))
-                    report.suggestedArch?.let { selectedArch = it }
+                    if (selectedProfile.id == "win98") {
+                        applyProfile(WindowsProfiles.byId(id))
+                        report.suggestedArch?.let { selectedArch = it }
+                    }
                 }
             }
         }
@@ -179,12 +181,18 @@ fun NewVmWizardScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Text(
-                text = "New VM Wizard ($step/3)",
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "New VM Wizard",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Step $step of 3",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             OutlinedButton(
                 onClick = onCancel,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
@@ -192,6 +200,10 @@ fun NewVmWizardScreen(
                 Text("Cancel", maxLines = 1, softWrap = false)
             }
         }
+        LinearProgressIndicator(
+            progress = { step / 3f },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         when (step) {
             1 -> {

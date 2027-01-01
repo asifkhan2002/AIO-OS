@@ -157,7 +157,9 @@ class VncSocketClient {
                 output.flush()
             }
 
-            var bitmap = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
+            var bmpA = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
+            var bmpB = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
+            var useA = true
             var pixels = IntArray(fbWidth * fbHeight)
             var incremental = 0
 
@@ -192,7 +194,8 @@ class VncSocketClient {
                                 -223 -> { // DesktopSize
                                     fbWidth = rw.coerceAtLeast(1)
                                     fbHeight = rh.coerceAtLeast(1)
-                                    bitmap = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
+                                    bmpA = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
+                                    bmpB = Bitmap.createBitmap(fbWidth, fbHeight, Bitmap.Config.ARGB_8888)
                                     pixels = IntArray(fbWidth * fbHeight)
                                     incremental = 0
                                     _fbSize.value = Pair(fbWidth, fbHeight)
@@ -249,8 +252,10 @@ class VncSocketClient {
                                 else -> onLog("VNC unsupported encoding: $encoding")
                             }
                         }
-                        bitmap.setPixels(pixels, 0, fbWidth, 0, 0, fbWidth, fbHeight)
-                        _framebuffer.value = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        val targetBmp = if (useA) bmpA else bmpB
+                        useA = !useA
+                        targetBmp.setPixels(pixels, 0, fbWidth, 0, 0, fbWidth, fbHeight)
+                        _framebuffer.value = targetBmp
                     }
                     1 -> {
                         input.readUnsignedByte()
@@ -274,7 +279,7 @@ class VncSocketClient {
                         break
                     }
                 }
-                delay(50) // 20 FPS cap to reduce TCG CPU overhead
+                delay(16) // Smooth ~60 FPS cap without excessive TCG overhead
             }
         } catch (ce: CancellationException) {
             throw ce
