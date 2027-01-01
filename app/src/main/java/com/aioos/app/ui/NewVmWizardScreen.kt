@@ -695,63 +695,6 @@ fun NewVmWizardScreen(
                     }
                 }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (turboInstallMode) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Turbo Install Mode", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "65% free RAM, cache=unsafe, 800×600 display, audio & offline NIC disabled during setup for max speed.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            androidx.compose.material3.Switch(
-                                checked = turboInstallMode,
-                                onCheckedChange = { enabled ->
-                                    turboInstallMode = enabled
-                                    if (enabled) {
-                                        ramMb = DeviceSpecs.turboInstallRamMb(hwInfo)
-                                        cpuCores = hwInfo.cpuCores.coerceIn(2, 6)
-                                    }
-                                }
-                            )
-                        }
-                        if (turboInstallMode) {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                FilterChip(
-                                    selected = cacheIsoLocally,
-                                    onClick = { cacheIsoLocally = !cacheIsoLocally },
-                                    label = { Text("Cache ISO Internally", fontSize = 11.sp) }
-                                )
-                                FilterChip(
-                                    selected = disableNetDuringInstall,
-                                    onClick = { disableNetDuringInstall = !disableNetDuringInstall },
-                                    label = { Text("Offline Setup (No NIC)", fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                    }
-                }
-
                 val maxRam = 8192
                 Text("RAM: $ramMb MB (${"%.1f".format(ramMb / 1024f)} GB | Device: ${hwInfo.totalRamMb} MB)", style = MaterialTheme.typography.labelLarge)
                 Row(

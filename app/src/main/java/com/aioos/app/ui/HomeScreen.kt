@@ -553,16 +553,6 @@ fun HomeScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 FilterChip(
-                                                    selected = vm.turboInstallMode,
-                                                    enabled = !isRunning,
-                                                    onClick = {
-                                                        val updated = vm.copy(turboInstallMode = !vm.turboInstallMode)
-                                                        VmRepository.save(context, updated)
-                                                        vms = VmRepository.listAll(context)
-                                                    },
-                                                    label = { Text("Turbo Install Mode", fontSize = 10.sp) }
-                                                )
-                                                FilterChip(
                                                     selected = vm.cacheIsoLocally,
                                                     enabled = !isRunning,
                                                     onClick = {
@@ -570,7 +560,7 @@ fun HomeScreen(
                                                         VmRepository.save(context, updated)
                                                         vms = VmRepository.listAll(context)
                                                     },
-                                                    label = { Text("Cache ISO", fontSize = 10.sp) }
+                                                    label = { Text("Cache ISO Internally", fontSize = 10.sp) }
                                                 )
                                             }
                                         }

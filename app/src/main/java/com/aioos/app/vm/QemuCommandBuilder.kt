@@ -21,7 +21,7 @@ data class QemuCommandOptions(
 object QemuCommandBuilder {
 
     fun build(cfg: VmLaunchConfig, opts: QemuCommandOptions): List<String> = buildList {
-        val isTurboInstall = cfg.turboInstallMode && cfg.bootTarget == BootTarget.INSTALLER_ISO
+        val isTurboInstall = false
 
         add(opts.binaryPath)
         add("-L"); add(opts.biosDirPath)

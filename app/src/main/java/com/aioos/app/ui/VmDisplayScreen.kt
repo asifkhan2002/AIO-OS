@@ -624,55 +624,14 @@ fun VmDisplayScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (activeConfig.turboInstallMode && activeConfig.bootTarget == com.aioos.app.vm.BootTarget.INSTALLER_ISO) "TURBO" else "SAFE",
-                    color = if (activeConfig.turboInstallMode && activeConfig.bootTarget == com.aioos.app.vm.BootTarget.INSTALLER_ISO) Color(0xFFFBBF24) else Color(0xFF34D399),
+                    text = "Hide",
+                    color = Color(0xFF94A3B8),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier
                         .padding(start = 6.dp)
                         .clickable { showTelemetry = false }
                 )
-            }
-        }
-
-        if (activeConfig.turboInstallMode && activeConfig.bootTarget == com.aioos.app.vm.BootTarget.INSTALLER_ISO && activeConfig.vmId != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF1E293B))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Turbo Install active (unsafe cache). Done installing?",
-                    color = Color(0xFFFDE68A),
-                    fontSize = 11.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                FilledTonalButton(
-                    onClick = {
-                        val vm = com.aioos.app.vm.VmRepository.listAll(context).firstOrNull { it.id == activeConfig.vmId }
-                        if (vm != null) {
-                            val updated = vm.copy(
-                                turboInstallMode = false,
-                                bootTarget = com.aioos.app.vm.BootTarget.INSTALLED_DISK
-                            )
-                            com.aioos.app.vm.VmRepository.save(context, updated)
-                            VmSessionBus.setConfig(com.aioos.app.vm.VmLaunchConfig.fromSpec(updated))
-                            VmSessionBus.setSnapshotStatus("Switched to Safe Mode (writeback + Audio/Net). Rebooting...")
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                                VmForegroundService.stop(context)
-                                delay(400)
-                                VmForegroundService.start(context, com.aioos.app.vm.VmLaunchConfig.fromSpec(updated))
-                            }
-                        }
-                    },
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                ) {
-                    Text("Finish → Safe Mode", fontSize = 10.sp, maxLines = 1)
-                }
             }
         }
 
