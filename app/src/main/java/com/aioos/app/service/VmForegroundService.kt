@@ -67,6 +67,9 @@ object VmSessionBus {
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
+    private val _serverClipboard = MutableStateFlow<String?>(null)
+    val serverClipboard: StateFlow<String?> = _serverClipboard.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -89,6 +92,7 @@ object VmSessionBus {
     fun updateVncStatus(status: String) { _vncStatus.value = status }
     fun updateFramebuffer(bitmap: Bitmap?) { _framebuffer.value = bitmap }
     fun updateFbSize(size: Pair<Int, Int>) { _fbSize.value = size }
+    fun updateServerClipboard(text: String?) { _serverClipboard.value = text }
 
     fun setMuted(muted: Boolean) {
         _isMuted.value = muted
@@ -114,11 +118,20 @@ object VmSessionBus {
     fun sendKeyCombo(vararg keysyms: Int) {
         activeVnc?.sendKeyCombo(inputScope, *keysyms)
     }
+
+    fun sendClipboardText(text: String) {
+        activeVnc?.sendClientCutText(inputScope, text)
+    }
+
+    fun typeText(text: String) {
+        activeVnc?.typeText(inputScope, text)
+    }
 }
 
 class VmForegroundService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = scope
     @Volatile
     private var qemuPid: Int = -1
     private var runnerJob: Job? = null
@@ -135,6 +148,7 @@ class VmForegroundService : Service() {
         serviceScope.launch { vncClient.status.collect { VmSessionBus.updateVncStatus(it) } }
         serviceScope.launch { vncClient.framebuffer.collect { VmSessionBus.updateFramebuffer(it) } }
         serviceScope.launch { vncClient.fbSize.collect { VmSessionBus.updateFbSize(it) } }
+        serviceScope.launch { vncClient.serverClipboard.collect { VmSessionBus.updateServerClipboard(it) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

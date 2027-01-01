@@ -37,6 +37,9 @@ class VncSocketClient {
     private val _fbSize = MutableStateFlow(Pair(640, 480))
     val fbSize: StateFlow<Pair<Int, Int>> = _fbSize.asStateFlow()
 
+    private val _serverClipboard = MutableStateFlow<String?>(null)
+    val serverClipboard: StateFlow<String?> = _serverClipboard.asStateFlow()
+
     private val writeLock = Any()
     @Volatile
     private var outputStream: DataOutputStream? = null
@@ -258,8 +261,13 @@ class VncSocketClient {
                     2 -> { /* Bell */ }
                     3 -> {
                         input.readUnsignedByte(); input.readUnsignedShort()
-                        val len = input.readInt()
-                        input.skipBytes(len)
+                        val len = input.readInt().coerceIn(0, 65536)
+                        if (len > 0) {
+                            val bytes = ByteArray(len)
+                            input.readFully(bytes)
+                            val text = String(bytes, Charsets.ISO_8859_1)
+                            _serverClipboard.value = text
+                        }
                     }
                     else -> {
                         onLog("VNC unknown message type: $msgType")
@@ -369,6 +377,61 @@ class VncSocketClient {
                         out.write(upPkt)
                     }
                     out.flush()
+                }
+            }
+        }
+    }
+
+    fun sendClientCutText(scope: CoroutineScope, text: String) {
+        val out = outputStream ?: return
+        scope.launch(Dispatchers.IO) {
+            val bytes = text.toByteArray(Charsets.ISO_8859_1)
+            val pkt = ByteBuffer.allocate(8 + bytes.size).order(ByteOrder.BIG_ENDIAN).apply {
+                put(6.toByte())
+                put(0.toByte()); put(0.toByte()); put(0.toByte())
+                putInt(bytes.size)
+                put(bytes)
+            }.array()
+            runCatching {
+                synchronized(writeLock) {
+                    out.write(pkt)
+                    out.flush()
+                }
+            }
+        }
+    }
+
+    fun typeText(scope: CoroutineScope, text: String) {
+        val out = outputStream ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                for (ch in text.take(512)) {
+                    val ks = VncKeySyms.fromChar(ch) ?: continue
+                    val needShift = ch.isUpperCase() || ch in "~!@#$%^&*()_+{}|:\"<>?"
+                    synchronized(writeLock) {
+                        if (needShift) {
+                            val sp = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                                put(4.toByte()); put(1.toByte()); putShort(0); putInt(VncKeySyms.SHIFT_L)
+                            }.array()
+                            out.write(sp)
+                        }
+                        val downPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                            put(4.toByte()); put(1.toByte()); putShort(0); putInt(ks)
+                        }.array()
+                        val upPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                            put(4.toByte()); put(0.toByte()); putShort(0); putInt(ks)
+                        }.array()
+                        out.write(downPkt)
+                        out.write(upPkt)
+                        if (needShift) {
+                            val sr = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                                put(4.toByte()); put(0.toByte()); putShort(0); putInt(VncKeySyms.SHIFT_L)
+                            }.array()
+                            out.write(sr)
+                        }
+                        out.flush()
+                    }
+                    kotlinx.coroutines.delay(12)
                 }
             }
         }

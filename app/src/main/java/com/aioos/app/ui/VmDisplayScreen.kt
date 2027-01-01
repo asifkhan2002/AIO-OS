@@ -86,6 +86,7 @@ fun VmDisplayScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val framebuffer by VmSessionBus.framebuffer.collectAsState()
     val vncStatus by VmSessionBus.vncStatus.collectAsState()
     val fbSize by VmSessionBus.fbSize.collectAsState()
@@ -93,6 +94,14 @@ fun VmDisplayScreen(
     val isPaused by VmSessionBus.isPaused.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
     val snapshotStatus by VmSessionBus.snapshotStatus.collectAsState()
+    val serverClipboard by VmSessionBus.serverClipboard.collectAsState()
+
+    LaunchedEffect(serverClipboard) {
+        val text = serverClipboard
+        if (!text.isNullOrEmpty()) {
+            runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) }
+        }
+    }
 
     var trackpadMode by remember { mutableStateOf(false) }
     var scaleMode by remember { mutableStateOf(DisplayScaleMode.FIT) }
@@ -863,8 +872,20 @@ fun VmDisplayScreen(
                         DockKeyButton(
                             label = "Keyboard",
                             onClick = {
+                                lastDockInteraction = System.currentTimeMillis()
                                 focusRequester.requestFocus()
                                 keyboardController?.show()
+                            }
+                        )
+                        DockKeyButton(
+                            label = "Paste",
+                            onClick = {
+                                lastDockInteraction = System.currentTimeMillis()
+                                val text = clipboard.getText()?.text
+                                if (!text.isNullOrEmpty()) {
+                                    VmSessionBus.sendClipboardText(text)
+                                    VmSessionBus.typeText(text)
+                                }
                             }
                         )
                     }

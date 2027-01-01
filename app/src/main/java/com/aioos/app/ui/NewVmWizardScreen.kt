@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -171,12 +172,79 @@ fun NewVmWizardScreen(
         when (step) {
             1 -> {
                 var selectedFamily by remember { mutableStateOf<OsFamily?>(null) }
-                Text("1. Select OS Profile (Windows & Linux)", style = MaterialTheme.typography.titleMedium)
+                var showOsStore by remember { mutableStateOf(true) }
+                Text("1. OS Store & Profiles (Windows & Linux)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Device: ${hwInfo.totalRamMb} MB RAM (${hwInfo.availableRamMb} MB free), " +
                         "${"%.1f".format(hwInfo.freeStorageGb)} GB free storage, ${hwInfo.cpuCores} cores",
                     style = MaterialTheme.typography.bodySmall
                 )
+
+                OutlinedButton(
+                    onClick = { showOsStore = !showOsStore },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (showOsStore) "Hide 1-Tap OS Store Templates" else "Show 1-Tap OS Store Templates", fontSize = 12.sp)
+                }
+
+                if (showOsStore) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.aioos.app.vm.LinuxIsoCatalog.entries.forEach { entry ->
+                            val recRam = when (entry.id) {
+                                "alpine" -> 1024
+                                "debian", "arch" -> 2048
+                                "linux_mint", "kali" -> 3072
+                                else -> 4096
+                            }
+                            val recCores = if (entry.id == "alpine") 2 else hwInfo.cpuCores.coerceIn(2, 4)
+                            val recRes = if (entry.id == "alpine") {
+                                com.aioos.app.vm.DisplayResolution.RES_1024x768
+                            } else {
+                                com.aioos.app.vm.DisplayResolution.RES_1280x720
+                            }
+                            Card(
+                                onClick = {
+                                    applyProfile(WindowsProfiles.byId(entry.profileId))
+                                    ramMb = recRam.coerceAtMost(8192)
+                                    cpuCores = recCores
+                                    selectedResolution = recRes
+                                    step = 2
+                                },
+                                modifier = Modifier.width(196.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = entry.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "${recRam / 1024}GB RAM • ${recCores} CPU • ${recRes.width}x${recRes.height}",
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "Tap to Auto-Setup (${entry.approxSizeLabel})",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
