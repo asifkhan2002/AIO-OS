@@ -78,6 +78,53 @@ object LinuxIsoCatalog {
             filePattern = "ubuntu-24\\.04[0-9.]*-desktop-amd64\\.iso"
         ),
         LinuxIsoEntry(
+            id = "fedora",
+            name = "Fedora Workstation",
+            version = "Latest x86_64",
+            profileId = "fedora",
+            url = "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/x86_64/iso/",
+            fileName = "Fedora-Workstation-Live-x86_64-45.iso",
+            approxSizeLabel = "~2.5 GB",
+            directoryUrl = "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/x86_64/iso/",
+            filePattern = "Fedora-Workstation-Live-x86_64-[0-9.-]+\\.iso"
+        ),
+        LinuxIsoEntry(
+            id = "rhel_alma",
+            name = "Red Hat Compatible (AlmaLinux 9)",
+            version = "9 Live XFCE x86_64",
+            profileId = "rhel",
+            url = "https://repo.almalinux.org/almalinux/9/live/x86_64/AlmaLinux-9-latest-x86_64-Live-XFCE.iso",
+            fileName = "AlmaLinux-9-latest-x86_64-Live-XFCE.iso",
+            approxSizeLabel = "~2.4 GB"
+        ),
+        LinuxIsoEntry(
+            id = "centos",
+            name = "CentOS Stream 9",
+            version = "9-Stream Boot x86_64",
+            profileId = "centos",
+            url = "https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/iso/CentOS-Stream-9-latest-x86_64-boot.iso",
+            fileName = "CentOS-Stream-9-latest-x86_64-boot.iso",
+            approxSizeLabel = "~1.5 GB"
+        ),
+        LinuxIsoEntry(
+            id = "zorin",
+            name = "Zorin OS 18 Core",
+            version = "18 Core x86_64",
+            profileId = "zorin",
+            url = "https://mirror.23m.com/zorinos/isos/18/Zorin-OS-18-Core-64-bit.iso",
+            fileName = "Zorin-OS-18-Core-64-bit.iso",
+            approxSizeLabel = "~3.6 GB"
+        ),
+        LinuxIsoEntry(
+            id = "opensuse",
+            name = "openSUSE Tumbleweed",
+            version = "Current Netinst x86_64",
+            profileId = "opensuse",
+            url = "https://download.opensuse.org/tumbleweed/iso/openSUSE-Tumbleweed-NET-x86_64-Current.iso",
+            fileName = "openSUSE-Tumbleweed-NET-x86_64-Current.iso",
+            approxSizeLabel = "~310 MB"
+        ),
+        LinuxIsoEntry(
             id = "win11_eval_x64",
             name = "Windows 11 Enterprise LTSC (Eval)",
             version = "Official Microsoft x64",

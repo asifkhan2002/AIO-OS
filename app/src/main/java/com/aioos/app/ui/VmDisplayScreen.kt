@@ -191,11 +191,27 @@ fun VmDisplayScreen(
         releaseStickyModifiers()
     }
 
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (window != null && controller != null) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (window != null && controller != null) {
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .safeDrawingPadding()
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
                 val ks = VncKeySyms.fromAndroidKeyCode(native.keyCode, native.unicodeChar)
