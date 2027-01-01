@@ -363,48 +363,64 @@ fun NewVmWizardScreen(
             }
 
             2 -> {
-                var showIsoDownloader by remember { mutableStateOf(true) }
-                var customIsoUrl by remember { mutableStateOf("") }
-                var isDownloadingIso by remember { mutableStateOf(false) }
-                var dlProgress by remember { mutableFloatStateOf(0f) }
-                var dlText by remember { mutableStateOf<String?>(null) }
-                var dlJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                Text("2. Choose OS Image Source", style = MaterialTheme.typography.titleMedium)
 
-                Text("2. Pick OS ISO & Inspect", style = MaterialTheme.typography.titleMedium)
-
-                Button(
-                    onClick = { isoPicker.launch(arrayOf("*/*")) },
-                    enabled = !isDownloadingIso,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(if (isoUri == null) "Pick OS ISO (SAF, >4 GB OK)" else "Change ISO")
-                }
-
-                OutlinedButton(
-                    onClick = { diskPicker.launch(arrayOf("*/*")) },
-                    enabled = !isDownloadingIso,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (importedDiskUri == null) "Or Import Pre-installed Disk (.qcow2 / .img / .vhd)"
-                        else "Disk: ${importedDiskName ?: "Selected"} (Tap to change)"
+                    FilterChip(
+                        selected = step2SourceTab == 0,
+                        onClick = { step2SourceTab = 0 },
+                        label = { Text("I Have ISO / Disk", fontSize = 12.sp, maxLines = 1) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = step2SourceTab == 1,
+                        onClick = { step2SourceTab = 1 },
+                        label = { Text("Download Official OS", fontSize = 12.sp, maxLines = 1) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
-                OutlinedButton(
-                    onClick = { showIsoDownloader = !showIsoDownloader },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (showIsoDownloader) "Hide Built-in ISO Downloader" else "Download Official Windows / Linux ISO")
-                }
-
-                if (showIsoDownloader) {
+                if (step2SourceTab == 0) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Select Local File", style = MaterialTheme.typography.titleSmall)
+                            Button(
+                                onClick = { isoPicker.launch(arrayOf("*/*")) },
+                                enabled = !isDownloadingIso,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (isoUri == null) "Pick OS ISO (SAF, >4 GB OK)" else "Change Selected ISO")
+                            }
+                            OutlinedButton(
+                                onClick = { diskPicker.launch(arrayOf("*/*")) },
+                                enabled = !isDownloadingIso,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (importedDiskUri == null) "Or Import Pre-installed Disk (.qcow2 / .img / .vhd)"
+                                    else "Disk: ${importedDiskName ?: "Selected"} (Tap to change)"
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text("Official Windows & Linux ISOs", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Downloaded ISOs are saved to Internal Storage/Download/AIO OS/",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                             com.aioos.app.vm.LinuxIsoCatalog.entries.forEach { entry ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -429,14 +445,13 @@ fun NewVmWizardScreen(
                                                         dlText = "${entry.name}: ${done / (1024 * 1024)} MB downloaded..."
                                                     }
                                                 }.fold(
-                                                    onSuccess = { file ->
+                                                    onSuccess = { res ->
                                                         isDownloadingIso = false
-                                                        dlText = "Downloaded: ${file.name}"
-                                                        val downloadedUri = Uri.fromFile(file)
-                                                        isoUri = downloadedUri
+                                                        dlText = "Saved to ${res.displayPath}"
+                                                        isoUri = res.uri
                                                         actualSha256 = null
                                                         isInspecting = true
-                                                        val report = IsoInspector.inspect(context, downloadedUri)
+                                                        val report = IsoInspector.inspect(context, res.uri)
                                                         isoReport = report
                                                         isInspecting = false
                                                         applyProfile(WindowsProfiles.byId(entry.profileId))
@@ -481,14 +496,13 @@ fun NewVmWizardScreen(
                                                 dlText = "$name: ${done / (1024 * 1024)} MB downloaded..."
                                             }
                                         }.fold(
-                                            onSuccess = { file ->
+                                            onSuccess = { res ->
                                                 isDownloadingIso = false
-                                                dlText = "Downloaded: ${file.name}"
-                                                val downloadedUri = Uri.fromFile(file)
-                                                isoUri = downloadedUri
+                                                dlText = "Saved to ${res.displayPath}"
+                                                isoUri = res.uri
                                                 actualSha256 = null
                                                 isInspecting = true
-                                                isoReport = IsoInspector.inspect(context, downloadedUri)
+                                                isoReport = IsoInspector.inspect(context, res.uri)
                                                 isInspecting = false
                                             },
                                             onFailure = { err ->
@@ -655,22 +669,6 @@ fun NewVmWizardScreen(
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(onClick = { step = 1 }, modifier = Modifier.weight(1f)) {
-                        Text("Back")
-                    }
-                    Button(
-                        onClick = { step = 3 },
-                        enabled = (isoUri != null || importedDiskUri != null) && !isInspecting,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Next: Hardware")
-                    }
-                }
             }
 
             3 -> {
@@ -819,7 +817,42 @@ fun NewVmWizardScreen(
                 if (isCreating) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+            }
+        }
+        } // end scrollable middle column
 
+        // Pinned Bottom Navigation Bar
+        when (step) {
+            1 -> {
+                Button(
+                    onClick = { step = 2 },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Next: Pick & Check ISO")
+                }
+            }
+            2 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { step = 1 },
+                        enabled = !isDownloadingIso,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Back")
+                    }
+                    Button(
+                        onClick = { step = 3 },
+                        enabled = (isoUri != null || importedDiskUri != null) && !isInspecting && !isDownloadingIso,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Next: Hardware")
+                    }
+                }
+            }
+            3 -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -903,7 +936,7 @@ fun NewVmWizardScreen(
                                     diskPath = diskFile.absolutePath,
                                     createdAtMs = System.currentTimeMillis(),
                                     resolution = selectedResolution,
-                                    turboInstallMode = turboInstallMode,
+                                    turboInstallMode = false,
                                     diskFormat = effectiveFormat,
                                     cacheIsoLocally = cacheIsoLocally,
                                     disableNetDuringInstall = disableNetDuringInstall

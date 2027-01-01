@@ -153,6 +153,9 @@ fun AioOsRoot(
     val contentAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            playStartupTune()
+        }
         launch {
             logoScale.animateTo(
                 targetValue = 1.0f,
@@ -272,5 +275,52 @@ fun AioOsRoot(
                 }
             }
         }
+    }
+}
+
+private fun playStartupTune() {
+    runCatching {
+        val sampleRate = 44100
+        val notes = listOf(
+            523.25 to 0.16, // C5
+            659.25 to 0.16, // E5
+            783.99 to 0.18, // G5
+            1046.50 to 0.34 // C6
+        )
+        val totalSamples = notes.sumOf { (sampleRate * it.second).toInt() }
+        val pcm = ShortArray(totalSamples)
+        var offset = 0
+        for ((freq, dur) in notes) {
+            val count = (sampleRate * dur).toInt()
+            for (i in 0 until count) {
+                val t = i.toDouble() / sampleRate
+                val env = (1.0 - (i.toDouble() / count)) * minOf(1.0, i / (sampleRate * 0.015))
+                val wave = kotlin.math.sin(2.0 * kotlin.math.PI * freq * t) * 0.65 +
+                    kotlin.math.sin(2.0 * kotlin.math.PI * (freq * 2.0) * t) * 0.15
+                pcm[offset + i] = (wave * env * Short.MAX_VALUE * 0.45).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            offset += count
+        }
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val format = android.media.AudioFormat.Builder()
+            .setSampleRate(sampleRate)
+            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val track = android.media.AudioTrack.Builder()
+            .setAudioAttributes(attrs)
+            .setAudioFormat(format)
+            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .build()
+        track.write(pcm, 0, pcm.size)
+        track.play()
+        Thread.sleep(900)
+        track.stop()
+        track.release()
     }
 }
