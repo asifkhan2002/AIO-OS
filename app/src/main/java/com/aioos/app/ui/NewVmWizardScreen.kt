@@ -80,6 +80,10 @@ fun NewVmWizardScreen(
     var selectedNic by remember { mutableStateOf(selectedProfile.nic) }
     var selectedAudio by remember { mutableStateOf(selectedProfile.audio) }
     var selectedResolution by remember { mutableStateOf(com.aioos.app.vm.DisplayResolution.AUTO) }
+    var turboInstallMode by remember { mutableStateOf(false) }
+    var diskFormat by remember { mutableStateOf(com.aioos.app.vm.DiskFormat.QCOW2) }
+    var cacheIsoLocally by remember { mutableStateOf(true) }
+    var disableNetDuringInstall by remember { mutableStateOf(true) }
 
     var isoUri by remember { mutableStateOf<Uri?>(null) }
     var importedDiskUri by remember { mutableStateOf<Uri?>(null) }
@@ -691,6 +695,63 @@ fun NewVmWizardScreen(
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (turboInstallMode) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Turbo Install Mode", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "65% free RAM, cache=unsafe, 800×600 display, audio & offline NIC disabled during setup for max speed.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = turboInstallMode,
+                                onCheckedChange = { enabled ->
+                                    turboInstallMode = enabled
+                                    if (enabled) {
+                                        ramMb = DeviceSpecs.turboInstallRamMb(hwInfo)
+                                        cpuCores = hwInfo.cpuCores.coerceIn(2, 6)
+                                    }
+                                }
+                            )
+                        }
+                        if (turboInstallMode) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = cacheIsoLocally,
+                                    onClick = { cacheIsoLocally = !cacheIsoLocally },
+                                    label = { Text("Cache ISO Internally", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = disableNetDuringInstall,
+                                    onClick = { disableNetDuringInstall = !disableNetDuringInstall },
+                                    label = { Text("Offline Setup (No NIC)", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 val maxRam = 8192
                 Text("RAM: $ramMb MB (${"%.1f".format(ramMb / 1024f)} GB | Device: ${hwInfo.totalRamMb} MB)", style = MaterialTheme.typography.labelLarge)
                 Row(
@@ -718,16 +779,28 @@ fun NewVmWizardScreen(
                     )
                 }
 
-                Text("CPU Cores: $cpuCores", style = MaterialTheme.typography.labelLarge)
+                val maxCores = hwInfo.cpuCores.coerceIn(1, 6)
+                Text("CPU Cores: $cpuCores (Perf cores: $maxCores)", style = MaterialTheme.typography.labelLarge)
                 Slider(
-                    value = cpuCores.toFloat(),
-                    onValueChange = { cpuCores = it.roundToInt().coerceIn(1, hwInfo.cpuCores.coerceAtMost(4)) },
-                    valueRange = 1f..hwInfo.cpuCores.coerceAtMost(4).toFloat(),
-                    steps = (hwInfo.cpuCores.coerceAtMost(4) - 2).coerceAtLeast(0)
+                    value = cpuCores.toFloat().coerceIn(1f, maxCores.toFloat()),
+                    onValueChange = { cpuCores = it.roundToInt().coerceIn(1, maxCores) },
+                    valueRange = 1f..maxCores.toFloat(),
+                    steps = (maxCores - 2).coerceAtLeast(0)
                 )
 
+                Text("Disk Format", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.aioos.app.vm.DiskFormat.entries.forEach { fmt ->
+                        FilterChip(
+                            selected = diskFormat == fmt,
+                            onClick = { diskFormat = fmt },
+                            label = { Text(fmt.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 Text(
-                    "Virtual Disk (qcow2 thin-provisioned): $diskSizeGb GB (Free storage: ${"%.1f".format(hwInfo.freeStorageGb)} GB)",
+                    "Virtual Disk (${diskFormat.qemuFormat}): $diskSizeGb GB (Free storage: ${"%.1f".format(hwInfo.freeStorageGb)} GB)",
                     style = MaterialTheme.typography.labelLarge
                 )
                 Slider(
@@ -822,7 +895,9 @@ fun NewVmWizardScreen(
                             scope.launch {
                                 val id = VmRepository.newId()
                                 val dir = VmRepository.vmDir(context, id)
-                                val diskFile = File(dir, "disk.qcow2")
+                                val diskExt = if (importedDiskUri == null && diskFormat == com.aioos.app.vm.DiskFormat.RAW) "raw" else "qcow2"
+                                val effectiveFormat = if (importedDiskUri != null) com.aioos.app.vm.DiskFormat.QCOW2 else diskFormat
+                                val diskFile = File(dir, "disk.$diskExt")
                                 val impUri = importedDiskUri
                                 if (impUri != null) {
                                     val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -851,7 +926,11 @@ fun NewVmWizardScreen(
                                         return@launch
                                     }
                                 } else {
-                                    val res = QemuImgRunner.createQcow2(context, diskFile, diskSizeGb)
+                                    val res = if (effectiveFormat == com.aioos.app.vm.DiskFormat.RAW) {
+                                        QemuImgRunner.createRaw(context, diskFile, diskSizeGb)
+                                    } else {
+                                        QemuImgRunner.createQcow2(context, diskFile, diskSizeGb)
+                                    }
                                     if (!res.success) {
                                         createError = res.output
                                         VmRepository.delete(context, id)
@@ -880,7 +959,11 @@ fun NewVmWizardScreen(
                                     bootTarget = if (impUri != null) BootTarget.INSTALLED_DISK else BootTarget.INSTALLER_ISO,
                                     diskPath = diskFile.absolutePath,
                                     createdAtMs = System.currentTimeMillis(),
-                                    resolution = selectedResolution
+                                    resolution = selectedResolution,
+                                    turboInstallMode = turboInstallMode,
+                                    diskFormat = effectiveFormat,
+                                    cacheIsoLocally = cacheIsoLocally,
+                                    disableNetDuringInstall = disableNetDuringInstall
                                 )
                                 VmRepository.save(context, spec)
                                 isCreating = false

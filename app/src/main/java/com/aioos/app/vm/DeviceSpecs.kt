@@ -32,4 +32,10 @@ object DeviceSpecs {
         val maxSafe = minOf(hw.totalRamMb / 2, (hw.availableRamMb - 512).coerceAtLeast(128))
         return profile.defaultRamMb.coerceAtMost(maxSafe).coerceAtLeast(64)
     }
+
+    fun turboInstallRamMb(hw: DeviceHardwareInfo): Int {
+        val target = (hw.availableRamMb * 0.65).toInt()
+        val snapped = (target / 512) * 512
+        return snapped.coerceIn(1024, 8192).coerceAtMost((hw.totalRamMb * 0.70).toInt().coerceAtLeast(1024))
+    }
 }

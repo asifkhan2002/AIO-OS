@@ -13,7 +13,16 @@ object QemuImgRunner {
         File(context.applicationInfo.nativeLibraryDir, "libqemu-img.so")
 
     suspend fun createQcow2(context: Context, diskFile: File, sizeGb: Int): QemuImgResult =
-        runQemuImg(context, listOf("create", "-f", "qcow2", diskFile.absolutePath, "${sizeGb}G"))
+        runQemuImg(
+            context,
+            listOf("create", "-f", "qcow2", "-o", "preallocation=metadata", diskFile.absolutePath, "${sizeGb}G")
+        )
+
+    suspend fun createRaw(context: Context, diskFile: File, sizeGb: Int): QemuImgResult =
+        runQemuImg(
+            context,
+            listOf("create", "-f", "raw", diskFile.absolutePath, "${sizeGb}G")
+        )
 
     suspend fun convertToQcow2(context: Context, srcFile: File, dstQcow2: File): QemuImgResult =
         runQemuImg(context, listOf("convert", "-O", "qcow2", srcFile.absolutePath, dstQcow2.absolutePath))

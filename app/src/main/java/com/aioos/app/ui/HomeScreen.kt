@@ -535,6 +535,35 @@ fun HomeScreen(
                                                     )
                                                 }
                                             }
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                FilterChip(
+                                                    selected = vm.turboInstallMode,
+                                                    enabled = !isRunning,
+                                                    onClick = {
+                                                        val updated = vm.copy(turboInstallMode = !vm.turboInstallMode)
+                                                        VmRepository.save(context, updated)
+                                                        vms = VmRepository.listAll(context)
+                                                    },
+                                                    label = { Text("Turbo Install Mode", fontSize = 10.sp) }
+                                                )
+                                                FilterChip(
+                                                    selected = vm.cacheIsoLocally,
+                                                    enabled = !isRunning,
+                                                    onClick = {
+                                                        val updated = vm.copy(cacheIsoLocally = !vm.cacheIsoLocally)
+                                                        VmRepository.save(context, updated)
+                                                        vms = VmRepository.listAll(context)
+                                                    },
+                                                    label = { Text("Cache ISO", fontSize = 10.sp) }
+                                                )
+                                            }
                                         }
                                     }
 
@@ -589,7 +618,8 @@ fun HomeScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = {
-                                                val nextCores = if (vm.cpuCores >= 4) 1 else vm.cpuCores + 1
+                                                val maxC = hwInfo.cpuCores.coerceIn(1, 6)
+                                                val nextCores = if (vm.cpuCores >= maxC) 1 else vm.cpuCores + 1
                                                 val updated = vm.copy(cpuCores = nextCores)
                                                 VmRepository.save(context, updated)
                                                 vms = VmRepository.listAll(context)
@@ -696,12 +726,97 @@ fun HomeScreen(
             }
 
             2 -> {
+                var tcgTbSize by remember { mutableIntStateOf(com.aioos.app.vm.ThemeHelper.getTcgTbSizeMb(context)) }
+                var isoCacheMb by remember { mutableStateOf(com.aioos.app.vm.IsoCacheManager.cacheSizeMb(context)) }
+                val pm = remember { context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
+                var ignoringBattery by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(context.packageName)) }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("QEMU TCG JIT Cache (tb-size)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Larger JIT block cache speeds up Windows/Linux CPU emulation (use 512 MB+ if free RAM allows).",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(256, 512, 1024).forEach { mb ->
+                                    FilterChip(
+                                        selected = tcgTbSize == mb,
+                                        onClick = {
+                                            tcgTbSize = mb
+                                            com.aioos.app.vm.ThemeHelper.setTcgTbSizeMb(context, mb)
+                                        },
+                                        label = { Text("$mb MB", fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Background & Thermal Protection", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (ignoringBattery) "Battery optimization is disabled for AIO OS (Full background speed)."
+                                else "Allow unrestricted background execution so Android/HyperOS does not throttle CPU during long installs.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (!ignoringBattery) {
+                                Button(onClick = {
+                                    runCatching {
+                                        val intent = android.content.Intent(
+                                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            android.net.Uri.parse("package:${context.packageName}")
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                    ignoringBattery = pm.isIgnoringBatteryOptimizations(context.packageName)
+                                }) {
+                                    Text("Disable Battery Throttling")
+                                }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Internal ISO Cache", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Cached: $isoCacheMb MB (avoids slow Android SAF/FUSE I/O during setup).",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    com.aioos.app.vm.IsoCacheManager.clearCache(context)
+                                    isoCacheMb = com.aioos.app.vm.IsoCacheManager.cacheSizeMb(context)
+                                },
+                                enabled = isoCacheMb > 0 && !isRunning
+                            ) {
+                                Text("Clear", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(12.dp),

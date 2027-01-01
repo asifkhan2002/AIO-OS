@@ -70,6 +70,17 @@ object VmSessionBus {
     private val _serverClipboard = MutableStateFlow<String?>(null)
     val serverClipboard: StateFlow<String?> = _serverClipboard.asStateFlow()
 
+    data class VmTelemetry(
+        val diskReadMbPerSec: Float = 0f,
+        val diskWriteMbPerSec: Float = 0f,
+        val cpuLoadPercent: Int = 0,
+        val freeRamMb: Int = 0,
+        val elapsedSeconds: Long = 0L
+    )
+
+    private val _telemetry = MutableStateFlow(VmTelemetry())
+    val telemetry: StateFlow<VmTelemetry> = _telemetry.asStateFlow()
+
     @Volatile
     private var activeVnc: VncSocketClient? = null
     @Volatile
@@ -93,6 +104,7 @@ object VmSessionBus {
     fun updateFramebuffer(bitmap: Bitmap?) { _framebuffer.value = bitmap }
     fun updateFbSize(size: Pair<Int, Int>) { _fbSize.value = size }
     fun updateServerClipboard(text: String?) { _serverClipboard.value = text }
+    fun updateTelemetry(t: VmTelemetry) { _telemetry.value = t }
 
     fun setMuted(muted: Boolean) {
         _isMuted.value = muted
@@ -138,6 +150,25 @@ class VmForegroundService : Service() {
     private val vncClient = VncSocketClient()
     private val audioPlayer = QemuAudioPlayer()
     private val openPfds = mutableListOf<ParcelFileDescriptor>()
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AIOOS::QemuVmWakeLock")
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(6 * 60 * 60 * 1000L) // 6 hours max safety timeout
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -215,7 +246,15 @@ class VmForegroundService : Service() {
                         BootTarget.valueOf(intent.getStringExtra(EXTRA_BOOT_TARGET) ?: BootTarget.INSTALLER_ISO.name)
                     }.getOrDefault(BootTarget.INSTALLER_ISO),
                     ramMb = intent.getIntExtra(EXTRA_RAM_MB, 128).coerceIn(32, 8192),
-                    loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT)
+                    loadSnapshot = intent.getStringExtra(EXTRA_LOAD_SNAPSHOT),
+                    turboInstallMode = intent.getBooleanExtra(EXTRA_TURBO_INSTALL, false),
+                    diskFormat = runCatching {
+                        com.aioos.app.vm.DiskFormat.valueOf(
+                            intent.getStringExtra(EXTRA_DISK_FORMAT) ?: com.aioos.app.vm.DiskFormat.QCOW2.name
+                        )
+                    }.getOrDefault(com.aioos.app.vm.DiskFormat.QCOW2),
+                    cacheIsoLocally = intent.getBooleanExtra(EXTRA_CACHE_ISO, true),
+                    disableNetDuringInstall = intent.getBooleanExtra(EXTRA_DISABLE_NET_INSTALL, true)
                 )
                 VmSessionBus.setSnapshotStatus(null)
                 VmSessionBus.setPaused(false)
@@ -277,10 +316,14 @@ class VmForegroundService : Service() {
         }
 
         VmSessionBus.clearLogs()
+        VmSessionBus.updateTelemetry(VmSessionBus.VmTelemetry())
         VmSessionBus.setRunning(true)
+        acquireWakeLock()
 
         runnerJob = serviceScope.launch {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) }
             var audioJob: Job? = null
+            var telemetryJob: Job? = null
             var stdoutPfd: ParcelFileDescriptor? = null
             try {
                 val binary = QemuBinaryInspector.resolveBinary(this@VmForegroundService, cfg.arch)
@@ -289,6 +332,7 @@ class VmForegroundService : Service() {
                 if (!binary.exists() || !binary.canExecute()) {
                     VmSessionBus.appendLog("ERROR: ${binary.name} missing or not executable.")
                     VmSessionBus.setRunning(false)
+                    releaseWakeLock()
                     stopSelf()
                     return@launch
                 }
@@ -299,8 +343,9 @@ class VmForegroundService : Service() {
                 val monitorFile = File(cacheDir, "aio_mon.sock")
                 if (monitorFile.exists()) monitorFile.delete()
 
+                val isTurboInstall = cfg.turboInstallMode && cfg.bootTarget == BootTarget.INSTALLER_ISO
                 val audioFifo = File(cacheDir, "qemu_audio.wav")
-                val useAudioFifo = cfg.audio != AudioDevice.NONE &&
+                val useAudioFifo = !isTurboInstall && cfg.audio != AudioDevice.NONE &&
                     audioPlayer.createFifo(audioFifo) { msg -> VmSessionBus.appendLog(msg) }
 
                 if (useAudioFifo) {
@@ -312,181 +357,79 @@ class VmForegroundService : Service() {
                 }
 
                 val keepFds = mutableListOf<Int>()
-                val isoPath = openSafFdForQemu(cfg.isoUri, "ISO", keepFds)
+                var isoPath: String? = null
+                if (!cfg.isoUri.isNullOrEmpty()) {
+                    if (cfg.cacheIsoLocally && cfg.bootTarget == BootTarget.INSTALLER_ISO) {
+                        val cachedFile = com.aioos.app.vm.IsoCacheManager.ensureCachedIso(
+                            this@VmForegroundService,
+                            cfg.isoUri
+                        ) { status ->
+                            VmSessionBus.updateVncStatus(status)
+                            VmSessionBus.appendLog(status)
+                        }
+                        if (cachedFile != null) {
+                            isoPath = cachedFile.absolutePath
+                        }
+                    }
+                    if (isoPath == null) {
+                        isoPath = openSafFdForQemu(cfg.isoUri, "ISO", keepFds)
+                    }
+                }
                 val floppyPath = openSafFdForQemu(cfg.floppyUri, "Floppy", keepFds)
 
-                val useAhci = cfg.arch != QemuArch.AARCH64 &&
-                    (cfg.diskInterface == DiskInterface.SATA || cfg.machineType == "q35")
-
-                val args = buildList {
-                    add(binary.absolutePath)
-                    add("-L"); add(biosDir.absolutePath)
-                    add("-m"); add(cfg.ramMb.toString())
-                    add("-smp"); add(cfg.cpuCores.toString())
-                    add("-rtc"); add("base=localtime")
-
-                    // Acceleration: use KVM only if /dev/kvm is really accessible, otherwise multi-threaded TCG with up to 1GB JIT cache
-                    if (QemuBinaryInspector.isKvmAvailable()) {
-                        add("-accel"); add("kvm")
-                    } else {
-                        val tbSize = if (cfg.ramMb >= 4096) 512 else 256
-                        add("-accel"); add("tcg,thread=multi,tb-size=$tbSize")
-                    }
-
-                    if (cfg.arch == QemuArch.AARCH64) {
-                        add("-M"); add("virt")
-                        add("-cpu"); add("cortex-a72")
-                        add("-device"); add("ramfb")
-                        if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
-                            val codeFd = File(biosDir, "edk2-aarch64-code.fd")
-                            if (codeFd.exists()) {
-                                add("-drive"); add("if=pflash,format=raw,readonly=on,file=${codeFd.absolutePath}")
-                            } else {
-                                VmSessionBus.appendLog("WARNING: edk2-aarch64-code.fd not found in qemu-bios.")
-                            }
+                var tpmSocketPath: String? = null
+                if (cfg.requiresTpm) {
+                    val swtpmBin = File(applicationInfo.nativeLibraryDir, "libswtpm.so")
+                    if (swtpmBin.exists() && swtpmBin.canExecute()) {
+                        val tpmSock = File(cacheDir, "aio_tpm.sock")
+                        if (tpmSock.exists()) tpmSock.delete()
+                        val tpmStateDir = File(File(cfg.diskPath ?: cacheDir.absolutePath).parentFile ?: cacheDir, "tpm").apply { mkdirs() }
+                        val tpmArgs = arrayOf(
+                            swtpmBin.absolutePath, "socket",
+                            "--tpmstate", "dir=${tpmStateDir.absolutePath}",
+                            "--ctrl", "type=unixio,path=${tpmSock.absolutePath}",
+                            "--tpm2"
+                        )
+                        val tpmRes = NativeFdHelper.spawnWithFds(tpmArgs, applicationInfo.nativeLibraryDir, null, IntArray(0))
+                        if (tpmRes[0] > 0) {
+                            tpmSocketPath = tpmSock.absolutePath
+                            VmSessionBus.appendLog("Started swtpm TPM 2.0 emulator (pid=${tpmRes[0]})")
+                        } else {
+                            VmSessionBus.appendLog("WARNING: swtpm failed to start (errno=${tpmRes[1]})")
                         }
                     } else {
-                        val effectiveCpu = if (cfg.arch == QemuArch.X86_64 && cfg.cpuModel == "qemu64") {
-                            "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+aes"
-                        } else {
-                            cfg.cpuModel
-                        }
-                        add("-M"); add(cfg.machineType)
-                        add("-cpu"); add(effectiveCpu)
-                        if (cfg.vgaDevice == "std" && cfg.resolution != com.aioos.app.vm.DisplayResolution.AUTO) {
-                            add("-device"); add("VGA,vgamem_mb=32,edid=on,xres=${cfg.resolution.width},yres=${cfg.resolution.height}")
-                        } else if (cfg.vgaDevice == "virtio" && cfg.resolution != com.aioos.app.vm.DisplayResolution.AUTO) {
-                            add("-device"); add("virtio-vga,edid=on,xres=${cfg.resolution.width},yres=${cfg.resolution.height}")
-                        } else {
-                            add("-vga"); add(cfg.vgaDevice)
-                        }
-                        if (cfg.firmware == com.aioos.app.vm.FirmwareType.UEFI) {
-                            val codeFd = File(biosDir, "edk2-x86_64-code.fd")
-                            val varsTemplate = File(biosDir, "edk2-i386-vars.fd")
-                            if (codeFd.exists() && varsTemplate.exists()) {
-                                val vmVars = File(File(cfg.diskPath ?: cacheDir.absolutePath).parentFile ?: cacheDir, "ovmf_vars.fd")
-                                if (!vmVars.exists()) varsTemplate.copyTo(vmVars)
-                                add("-drive"); add("if=pflash,format=raw,readonly=on,file=${codeFd.absolutePath}")
-                                add("-drive"); add("if=pflash,format=raw,file=${vmVars.absolutePath}")
-                            } else {
-                                VmSessionBus.appendLog("WARNING: EDK2 UEFI firmware missing; falling back to SeaBIOS.")
-                            }
-                        }
+                        VmSessionBus.appendLog("WARNING: libswtpm.so not bundled; Windows 11 TPM 2.0 check will fail without swtpm.")
                     }
-
-                    if (cfg.requiresTpm) {
-                        val swtpmBin = File(applicationInfo.nativeLibraryDir, "libswtpm.so")
-                        if (swtpmBin.exists() && swtpmBin.canExecute()) {
-                            val tpmSock = File(cacheDir, "aio_tpm.sock")
-                            if (tpmSock.exists()) tpmSock.delete()
-                            val tpmStateDir = File(File(cfg.diskPath ?: cacheDir.absolutePath).parentFile ?: cacheDir, "tpm").apply { mkdirs() }
-                            val tpmArgs = arrayOf(
-                                swtpmBin.absolutePath, "socket",
-                                "--tpmstate", "dir=${tpmStateDir.absolutePath}",
-                                "--ctrl", "type=unixio,path=${tpmSock.absolutePath}",
-                                "--tpm2"
-                            )
-                            val tpmRes = NativeFdHelper.spawnWithFds(tpmArgs, applicationInfo.nativeLibraryDir, null, IntArray(0))
-                            if (tpmRes[0] > 0) {
-                                add("-chardev"); add("socket,id=chrtpm,path=${tpmSock.absolutePath}")
-                                add("-tpmdev"); add("emulator,id=tpm0,chardev=chrtpm")
-                                add("-device"); add(if (cfg.arch == QemuArch.AARCH64) "tpm-tis-device,tpmdev=tpm0" else "tpm-tis,tpmdev=tpm0")
-                                VmSessionBus.appendLog("Started swtpm TPM 2.0 emulator (pid=${tpmRes[0]})")
-                            } else {
-                                VmSessionBus.appendLog("WARNING: swtpm failed to start (errno=${tpmRes[1]})")
-                            }
-                        } else {
-                            VmSessionBus.appendLog("WARNING: libswtpm.so not bundled; Windows 11 TPM 2.0 check will fail without swtpm.")
-                        }
-                    }
-
-                    if (useAhci) {
-                        add("-device"); add("ahci,id=ahci0")
-                    }
-
-                    // Virtual disk (qcow2): writeback gives fast buffered writes while honoring guest flush on reboot
-                    val diskCache = "writeback"
-                    val diskPath = cfg.diskPath
-                    if (!diskPath.isNullOrEmpty() && File(diskPath).exists()) {
-                        when {
-                            cfg.diskInterface == DiskInterface.VIRTIO -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio,cache=$diskCache,aio=threads")
-                            }
-                            useAhci -> {
-                                add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none,cache=$diskCache,aio=threads")
-                                add("-device"); add("ide-hd,drive=disk0,bus=ahci0.0")
-                            }
-                            else -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk,cache=$diskCache,aio=threads")
-                            }
-                        }
-                    }
-
-                    // ISO (via /proc/self/fd/<fd> preserved by NativeFdHelper.spawnWithFds)
-                    if (isoPath != null) {
-                        if (useAhci) {
-                            add("-drive"); add("id=cd0,file=$isoPath,media=cdrom,readonly=on,if=none")
-                            add("-device"); add("ide-cd,drive=cd0,bus=ahci0.1")
-                        } else {
-                            add("-drive"); add("file=$isoPath,media=cdrom,readonly=on,if=ide,index=2")
-                        }
-                    }
-
-                    // Optional boot floppy (Windows 95)
-                    if (floppyPath != null) {
-                        add("-drive"); add("file=$floppyPath,format=raw,if=floppy,index=0,readonly=on")
-                    }
-
-                    // Boot order (skip SeaBIOS splash delay for faster cold boot)
-                    if (cfg.arch != QemuArch.AARCH64) {
-                        val bootOrder = when {
-                            floppyPath != null && cfg.bootTarget == BootTarget.INSTALLER_ISO -> "order=adc"
-                            isoPath != null && cfg.bootTarget == BootTarget.INSTALLER_ISO -> "order=dc"
-                            else -> "order=cd"
-                        }
-                        add("-boot"); add("$bootOrder,menu=off,splash-time=0")
-                    }
-
-                    if (!cfg.loadSnapshot.isNullOrBlank()) {
-                        add("-loadvm"); add(cfg.loadSnapshot)
-                    }
-
-                    // Absolute pointer for XP+ (Win95/98 use PS/2 mouse)
-                    if (cfg.arch != QemuArch.AARCH64 && cfg.profileId !in listOf("win95", "win98")) {
-                        add("-usb")
-                        add("-device"); add("usb-tablet")
-                    }
-
-                    // User-mode networking (slirp)
-                    val nicDev = cfg.nic.qemuDevice
-                    if (nicDev != null) {
-                        add("-netdev"); add("user,id=net0")
-                        if (cfg.arch == QemuArch.AARCH64 && nicDev != "virtio-net-pci") {
-                            add("-device"); add("virtio-net-pci,netdev=net0")
-                        } else {
-                            add("-device"); add("$nicDev,netdev=net0")
-                        }
-                    } else {
-                        add("-nic"); add("none")
-                    }
-
-                    // Audio backend
-                    if (useAudioFifo && cfg.arch != QemuArch.AARCH64) {
-                        add("-audiodev"); add("wav,id=snd0,path=${audioFifo.absolutePath}")
-                        addAll(cfg.audio.qemuArgs)
-                    } else {
-                        add("-audiodev"); add("none,id=snd0")
-                    }
-
-                    add("-monitor"); add("unix:${monitorFile.absolutePath},server,nowait")
-                    add("-display"); add("vnc=unix:${socketFile.absolutePath}")
                 }
+
+                val hwInfo = com.aioos.app.vm.DeviceSpecs.inspect(this@VmForegroundService)
+                val tbSizeMb = com.aioos.app.vm.ThemeHelper.getTcgTbSizeMb(this@VmForegroundService)
+                val diskParentDir = File(cfg.diskPath ?: cacheDir.absolutePath).parentFile?.absolutePath ?: cacheDir.absolutePath
+
+                val args = com.aioos.app.vm.QemuCommandBuilder.build(
+                    cfg,
+                    com.aioos.app.vm.QemuCommandOptions(
+                        binaryPath = binary.absolutePath,
+                        biosDirPath = biosDir.absolutePath,
+                        socketPath = socketFile.absolutePath,
+                        monitorPath = monitorFile.absolutePath,
+                        audioFifoPath = audioFifo.absolutePath,
+                        useAudioFifo = useAudioFifo,
+                        isoPath = isoPath,
+                        floppyPath = floppyPath,
+                        tpmSocketPath = tpmSocketPath,
+                        kvmAvailable = QemuBinaryInspector.isKvmAvailable(),
+                        tcgTbSizeMb = tbSizeMb,
+                        freeRamMb = hwInfo.availableRamMb,
+                        diskParentDirPath = diskParentDir
+                    )
+                )
 
                 VmSessionBus.setLastError(null)
                 val shimPath = File(applicationInfo.nativeLibraryDir, "libfd_shim.so").let {
                     if (it.exists()) it.absolutePath else null
                 }
-                VmSessionBus.appendLog("Executing (keepFds=$keepFds, ldPreload=$shimPath): ${args.joinToString(" ")}")
+                VmSessionBus.appendLog("Executing (keepFds=$keepFds, ldPreload=$shimPath, turbo=$isTurboInstall): ${args.joinToString(" ")}")
 
                 val spawnRes = NativeFdHelper.spawnWithFds(
                     args.toTypedArray(),
@@ -506,8 +449,64 @@ class VmForegroundService : Service() {
                 stdoutPfd = ParcelFileDescriptor.adoptFd(readFd)
 
                 val vncJob = launch {
+                    runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) }
                     vncClient.connectAndStream(socketFile) { msg ->
                         VmSessionBus.appendLog(msg)
+                    }
+                }
+
+                telemetryJob = launch {
+                    val startMs = System.currentTimeMillis()
+                    var prevReadBytes = -1L
+                    var prevWriteBytes = -1L
+                    var prevProcTicks = -1L
+                    var prevSampleMs = System.currentTimeMillis()
+                    while (kotlinx.coroutines.currentCoroutineContext().isActive && qemuPid > 0) {
+                        kotlinx.coroutines.delay(1500)
+                        val nowMs = System.currentTimeMillis()
+                        val dtSec = ((nowMs - prevSampleMs).coerceAtLeast(100L)) / 1000f
+
+                        var readB = 0L
+                        var writeB = 0L
+                        runCatching {
+                            File("/proc/$pid/io").readLines().forEach { line ->
+                                when {
+                                    line.startsWith("read_bytes:") -> readB = line.substringAfter(":").trim().toLongOrNull() ?: 0L
+                                    line.startsWith("write_bytes:") -> writeB = line.substringAfter(":").trim().toLongOrNull() ?: 0L
+                                }
+                            }
+                        }
+                        val readMbS = if (prevReadBytes >= 0) ((readB - prevReadBytes).coerceAtLeast(0L) / (1024f * 1024f)) / dtSec else 0f
+                        val writeMbS = if (prevWriteBytes >= 0) ((writeB - prevWriteBytes).coerceAtLeast(0L) / (1024f * 1024f)) / dtSec else 0f
+                        prevReadBytes = readB
+                        prevWriteBytes = writeB
+
+                        var cpuPct = 0
+                        runCatching {
+                            val statText = File("/proc/$pid/stat").readText()
+                            val afterComm = statText.substringAfterLast(") ").split(" ")
+                            val utime = afterComm.getOrNull(11)?.toLongOrNull() ?: 0L
+                            val stime = afterComm.getOrNull(12)?.toLongOrNull() ?: 0L
+                            val totalTicks = utime + stime
+                            if (prevProcTicks >= 0) {
+                                val deltaTicks = (totalTicks - prevProcTicks).coerceAtLeast(0L)
+                                // Linux USER_HZ is typically 100 ticks/sec
+                                cpuPct = ((deltaTicks / (dtSec * 100f)) * 100f).toInt().coerceIn(0, cfg.cpuCores * 100)
+                            }
+                            prevProcTicks = totalTicks
+                        }
+
+                        val mem = com.aioos.app.vm.DeviceSpecs.inspect(this@VmForegroundService).availableRamMb
+                        prevSampleMs = nowMs
+                        VmSessionBus.updateTelemetry(
+                            VmSessionBus.VmTelemetry(
+                                diskReadMbPerSec = readMbS,
+                                diskWriteMbPerSec = writeMbS,
+                                cpuLoadPercent = cpuPct,
+                                freeRamMb = mem,
+                                elapsedSeconds = (nowMs - startMs) / 1000L
+                            )
+                        )
                     }
                 }
 
@@ -530,11 +529,13 @@ class VmForegroundService : Service() {
                 VmSessionBus.appendLog(msg)
                 VmSessionBus.setLastError(msg)
             } finally {
+                telemetryJob?.cancel()
                 audioJob?.cancel()
                 runCatching { stdoutPfd?.close() }
                 closeOpenPfds()
                 qemuPid = -1
                 vncClient.reset()
+                releaseWakeLock()
                 VmSessionBus.setRunning(false)
                 stopSelf()
             }
@@ -629,6 +630,7 @@ class VmForegroundService : Service() {
         runnerJob = null
         closeOpenPfds()
         vncClient.reset()
+        releaseWakeLock()
         VmSessionBus.setPaused(false)
         VmSessionBus.setRunning(false)
         VmSessionBus.appendLog("QEMU stopped by user.")
@@ -680,6 +682,10 @@ class VmForegroundService : Service() {
         const val EXTRA_BOOT_TARGET = "extra_boot_target"
         const val EXTRA_RAM_MB = "extra_ram_mb"
         const val EXTRA_LOAD_SNAPSHOT = "extra_load_snapshot"
+        const val EXTRA_TURBO_INSTALL = "extra_turbo_install"
+        const val EXTRA_DISK_FORMAT = "extra_disk_format"
+        const val EXTRA_CACHE_ISO = "extra_cache_iso"
+        const val EXTRA_DISABLE_NET_INSTALL = "extra_disable_net_install"
 
         fun start(context: Context, config: VmLaunchConfig) {
             val intent = Intent(context, VmForegroundService::class.java).apply {
@@ -704,6 +710,10 @@ class VmForegroundService : Service() {
                 putExtra(EXTRA_BOOT_TARGET, config.bootTarget.name)
                 putExtra(EXTRA_RAM_MB, config.ramMb)
                 putExtra(EXTRA_LOAD_SNAPSHOT, config.loadSnapshot)
+                putExtra(EXTRA_TURBO_INSTALL, config.turboInstallMode)
+                putExtra(EXTRA_DISK_FORMAT, config.diskFormat.name)
+                putExtra(EXTRA_CACHE_ISO, config.cacheIsoLocally)
+                putExtra(EXTRA_DISABLE_NET_INSTALL, config.disableNetDuringInstall)
             }
             context.startForegroundService(intent)
         }

@@ -35,7 +35,11 @@ data class VmLaunchConfig(
     val floppyUri: String? = null,
     val bootTarget: BootTarget = BootTarget.INSTALLER_ISO,
     val ramMb: Int = 128,
-    val loadSnapshot: String? = null
+    val loadSnapshot: String? = null,
+    val turboInstallMode: Boolean = false,
+    val diskFormat: DiskFormat = DiskFormat.QCOW2,
+    val cacheIsoLocally: Boolean = true,
+    val disableNetDuringInstall: Boolean = true
 ) {
     companion object {
         fun fromSpec(spec: VmSpec, loadSnapshot: String? = null): VmLaunchConfig = VmLaunchConfig(
@@ -58,7 +62,11 @@ data class VmLaunchConfig(
             floppyUri = spec.floppyUri,
             bootTarget = spec.bootTarget,
             ramMb = spec.ramMb,
-            loadSnapshot = loadSnapshot
+            loadSnapshot = loadSnapshot,
+            turboInstallMode = spec.turboInstallMode,
+            diskFormat = spec.diskFormat,
+            cacheIsoLocally = spec.cacheIsoLocally,
+            disableNetDuringInstall = spec.disableNetDuringInstall
         )
     }
 }

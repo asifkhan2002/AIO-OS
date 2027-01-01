@@ -85,7 +85,9 @@ object VmBackupManager {
                 throw IllegalStateException("Invalid backup: vm.json missing")
             }
             val json = JSONObject(cfgFile.readText())
-            val diskFile = File(targetDir, "disk.qcow2")
+            val diskRaw = File(targetDir, "disk.raw")
+            val diskQcow = File(targetDir, "disk.qcow2")
+            val diskFile = if (diskRaw.exists()) diskRaw else diskQcow
             json.put("id", newId)
             json.put("diskPath", diskFile.absolutePath)
             json.put("name", "${json.optString("name", "Imported VM")} (Imported)")

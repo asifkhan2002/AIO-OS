@@ -12,6 +12,7 @@ object ThemeHelper {
     private const val PREFS = "aioos_prefs"
     private const val KEY_THEME = "app_theme"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+    private const val KEY_TCG_TB_SIZE = "tcg_tb_size_mb"
 
     fun getTheme(context: Context): AppThemeMode {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -35,6 +36,19 @@ object ThemeHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_KEEP_SCREEN_ON, enabled)
+            .apply()
+    }
+
+    fun getTcgTbSizeMb(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_TCG_TB_SIZE, 512)
+            .takeIf { it in listOf(256, 512, 1024) } ?: 512
+
+    fun setTcgTbSizeMb(context: Context, mb: Int) {
+        val clamped = if (mb in listOf(256, 512, 1024)) mb else 512
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_TCG_TB_SIZE, clamped)
             .apply()
     }
 }

@@ -10,6 +10,11 @@ enum class BootTarget(val label: String) {
     INSTALLED_DISK("Boot from Virtual Disk")
 }
 
+enum class DiskFormat(val label: String, val qemuFormat: String) {
+    QCOW2("QCOW2 (Snapshots)", "qcow2"),
+    RAW("RAW (Fastest I/O)", "raw")
+}
+
 data class VmSpec(
     val id: String,
     val name: String,
@@ -32,7 +37,11 @@ data class VmSpec(
     val diskPath: String,
     val createdAtMs: Long,
     val resolution: DisplayResolution = DisplayResolution.AUTO,
-    val hasFastSnapshot: Boolean = false
+    val hasFastSnapshot: Boolean = false,
+    val turboInstallMode: Boolean = false,
+    val diskFormat: DiskFormat = DiskFormat.QCOW2,
+    val cacheIsoLocally: Boolean = true,
+    val disableNetDuringInstall: Boolean = true
 )
 
 object VmRepository {
@@ -88,6 +97,10 @@ object VmRepository {
         put("createdAtMs", s.createdAtMs)
         put("resolution", s.resolution.name)
         put("hasFastSnapshot", s.hasFastSnapshot)
+        put("turboInstallMode", s.turboInstallMode)
+        put("diskFormat", s.diskFormat.name)
+        put("cacheIsoLocally", s.cacheIsoLocally)
+        put("disableNetDuringInstall", s.disableNetDuringInstall)
     }
 
     private fun fromJson(j: JSONObject): VmSpec = VmSpec(
@@ -112,6 +125,10 @@ object VmRepository {
         diskPath = j.getString("diskPath"),
         createdAtMs = j.optLong("createdAtMs", 0L),
         resolution = runCatching { DisplayResolution.valueOf(j.optString("resolution", "AUTO")) }.getOrDefault(DisplayResolution.AUTO),
-        hasFastSnapshot = j.optBoolean("hasFastSnapshot", false)
+        hasFastSnapshot = j.optBoolean("hasFastSnapshot", false),
+        turboInstallMode = j.optBoolean("turboInstallMode", false),
+        diskFormat = runCatching { DiskFormat.valueOf(j.optString("diskFormat", "QCOW2")) }.getOrDefault(DiskFormat.QCOW2),
+        cacheIsoLocally = j.optBoolean("cacheIsoLocally", true),
+        disableNetDuringInstall = j.optBoolean("disableNetDuringInstall", true)
     )
 }
