@@ -11,6 +11,7 @@ enum class AppThemeMode(val label: String) {
 object ThemeHelper {
     private const val PREFS = "aioos_prefs"
     private const val KEY_THEME = "app_theme"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
 
     fun getTheme(context: Context): AppThemeMode {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -23,6 +24,17 @@ object ThemeHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_THEME, mode.name)
+            .apply()
+    }
+
+    fun isKeepScreenOn(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_KEEP_SCREEN_ON, true)
+
+    fun setKeepScreenOn(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_KEEP_SCREEN_ON, enabled)
             .apply()
     }
 }

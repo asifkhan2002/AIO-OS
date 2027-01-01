@@ -77,7 +77,9 @@ fun HomeScreen(
     onNewVm: () -> Unit,
     onOpenDisplay: () -> Unit,
     onLanguageChanged: () -> Unit,
-    onThemeChanged: (com.aioos.app.vm.AppThemeMode) -> Unit
+    onThemeChanged: (com.aioos.app.vm.AppThemeMode) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -650,6 +652,28 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Keep Screen On", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Prevents phone from locking or turning off display while AIO OS is open.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = keepScreenOn,
+                                onCheckedChange = onKeepScreenOnChanged
+                            )
                         }
                     }
 

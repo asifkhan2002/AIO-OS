@@ -82,7 +82,9 @@ import kotlin.math.roundToInt
 @Composable
 fun VmDisplayScreen(
     onBackToSetup: () -> Unit,
-    onStopVm: () -> Unit
+    onStopVm: () -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -407,6 +409,20 @@ fun VmDisplayScreen(
                             }
 
                             TextButton(
+                                onClick = { onKeepScreenOnChanged(!keepScreenOn) },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (keepScreenOn) "Awake ✓" else "Awake",
+                                    color = if (keepScreenOn) Color(0xFF80CBC4) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(
                                 onClick = { VmForegroundService.powerDown(context) },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -551,6 +567,13 @@ fun VmDisplayScreen(
                                         onClick = {
                                             if (isPaused) VmForegroundService.resumeVm(context)
                                             else VmForegroundService.pauseVm(context)
+                                            showMoreMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (keepScreenOn) "Keep Screen On ✓" else "Keep Screen On (Off)") },
+                                        onClick = {
+                                            onKeepScreenOnChanged(!keepScreenOn)
                                             showMoreMenu = false
                                         }
                                     )

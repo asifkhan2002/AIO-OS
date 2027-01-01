@@ -67,6 +67,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var themeMode by remember { mutableStateOf(ThemeHelper.getTheme(this)) }
+            var keepScreenOn by remember { mutableStateOf(ThemeHelper.isKeepScreenOn(this)) }
+
+            LaunchedEffect(keepScreenOn) {
+                if (keepScreenOn) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
             val useDark = when (themeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
@@ -81,6 +91,11 @@ class MainActivity : ComponentActivity() {
                         onThemeChanged = { mode ->
                             themeMode = mode
                             ThemeHelper.setTheme(this, mode)
+                        },
+                        keepScreenOn = keepScreenOn,
+                        onKeepScreenOnChanged = { enabled ->
+                            keepScreenOn = enabled
+                            ThemeHelper.setKeepScreenOn(this, enabled)
                         }
                     )
                 }
@@ -92,7 +107,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AioOsRoot(
     onRecreateActivity: () -> Unit,
-    onThemeChanged: (AppThemeMode) -> Unit
+    onThemeChanged: (AppThemeMode) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val isRunning by VmSessionBus.isRunning.collectAsState()
@@ -134,14 +151,18 @@ fun AioOsRoot(
                         onStopVm = {
                             VmForegroundService.stop(context)
                             route = AppRoute.HOME
-                        }
+                        },
+                        keepScreenOn = keepScreenOn,
+                        onKeepScreenOnChanged = onKeepScreenOnChanged
                     )
                 } else {
                     HomeScreen(
                         onNewVm = { route = AppRoute.NEW_VM },
                         onOpenDisplay = { route = AppRoute.DISPLAY },
                         onLanguageChanged = onRecreateActivity,
-                        onThemeChanged = onThemeChanged
+                        onThemeChanged = onThemeChanged,
+                        keepScreenOn = keepScreenOn,
+                        onKeepScreenOnChanged = onKeepScreenOnChanged
                     )
                 }
             }
@@ -150,7 +171,9 @@ fun AioOsRoot(
                     onNewVm = { route = AppRoute.NEW_VM },
                     onOpenDisplay = { route = AppRoute.DISPLAY },
                     onLanguageChanged = onRecreateActivity,
-                    onThemeChanged = onThemeChanged
+                    onThemeChanged = onThemeChanged,
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOnChanged = onKeepScreenOnChanged
                 )
             }
         }
