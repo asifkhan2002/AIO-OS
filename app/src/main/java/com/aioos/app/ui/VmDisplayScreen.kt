@@ -97,7 +97,6 @@ fun VmDisplayScreen(
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
     val snapshotStatus by VmSessionBus.snapshotStatus.collectAsState()
     val serverClipboard by VmSessionBus.serverClipboard.collectAsState()
-    val isRemoteMirror by VmSessionBus.isRemoteMirror.collectAsState()
 
     LaunchedEffect(serverClipboard) {
         val text = serverClipboard
@@ -362,53 +361,51 @@ fun VmDisplayScreen(
                                 )
                             }
 
-                            if (!isRemoteMirror) {
+                            TextButton(
+                                onClick = { VmSessionBus.setMuted(!isMuted) },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isMuted) "Unmute" else "Mute",
+                                    color = Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
                                 TextButton(
-                                    onClick = { VmSessionBus.setMuted(!isMuted) },
+                                    onClick = { VmForegroundService.saveFastSnapshot(context) },
                                     modifier = Modifier.height(30.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
                                     Text(
-                                        if (isMuted) "Unmute" else "Mute",
-                                        color = Color(0xFFE0E0E0),
+                                        "Fast Save",
+                                        color = Color(0xFF80CBC4),
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
+                            }
 
-                                if (activeConfig.vmId != null && !activeConfig.diskPath.isNullOrBlank()) {
-                                    TextButton(
-                                        onClick = { VmForegroundService.saveFastSnapshot(context) },
-                                        modifier = Modifier.height(30.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            "Fast Save",
-                                            color = Color(0xFF80CBC4),
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-
-                                TextButton(
-                                    onClick = {
-                                        if (isPaused) VmForegroundService.resumeVm(context)
-                                        else VmForegroundService.pauseVm(context)
-                                    },
-                                    modifier = Modifier.height(30.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Text(
-                                        if (isPaused) "Resume" else "Pause",
-                                        color = if (isPaused) Color(0xFFA5D6A7) else Color(0xFFE0E0E0),
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                            TextButton(
+                                onClick = {
+                                    if (isPaused) VmForegroundService.resumeVm(context)
+                                    else VmForegroundService.pauseVm(context)
+                                },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (isPaused) "Resume" else "Pause",
+                                    color = if (isPaused) Color(0xFFA5D6A7) else Color(0xFFE0E0E0),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
 
                             TextButton(
@@ -425,20 +422,18 @@ fun VmDisplayScreen(
                                 )
                             }
 
-                            if (!isRemoteMirror) {
-                                TextButton(
-                                    onClick = { VmForegroundService.powerDown(context) },
-                                    modifier = Modifier.height(30.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Text(
-                                        "Power",
-                                        color = Color(0xFFFFCC80),
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                            TextButton(
+                                onClick = { VmForegroundService.powerDown(context) },
+                                modifier = Modifier.height(30.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    "Power",
+                                    color = Color(0xFFFFCC80),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -451,12 +446,7 @@ fun VmDisplayScreen(
                             containerColor = MaterialTheme.colorScheme.errorContainer
                         )
                     ) {
-                        Text(
-                            if (isRemoteMirror) "Disconnect" else "Stop",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 } else {
                     Surface(
