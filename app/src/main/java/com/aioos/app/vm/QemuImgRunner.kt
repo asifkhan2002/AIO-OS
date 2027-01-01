@@ -15,6 +15,9 @@ object QemuImgRunner {
     suspend fun createQcow2(context: Context, diskFile: File, sizeGb: Int): QemuImgResult =
         runQemuImg(context, listOf("create", "-f", "qcow2", diskFile.absolutePath, "${sizeGb}G"))
 
+    suspend fun convertToQcow2(context: Context, srcFile: File, dstQcow2: File): QemuImgResult =
+        runQemuImg(context, listOf("convert", "-O", "qcow2", srcFile.absolutePath, dstQcow2.absolutePath))
+
     suspend fun listSnapshots(context: Context, diskFile: File): QemuImgResult =
         runQemuImg(context, listOf("snapshot", "-l", diskFile.absolutePath))
 

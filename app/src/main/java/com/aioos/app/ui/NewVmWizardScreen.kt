@@ -82,6 +82,8 @@ fun NewVmWizardScreen(
     var selectedResolution by remember { mutableStateOf(com.aioos.app.vm.DisplayResolution.AUTO) }
 
     var isoUri by remember { mutableStateOf<Uri?>(null) }
+    var importedDiskUri by remember { mutableStateOf<Uri?>(null) }
+    var importedDiskName by remember { mutableStateOf<String?>(null) }
     var floppyUri by remember { mutableStateOf<Uri?>(null) }
     var isInspecting by remember { mutableStateOf(false) }
     var isoReport by remember { mutableStateOf<IsoCheckReport?>(null) }
@@ -126,6 +128,28 @@ fun NewVmWizardScreen(
                     report.suggestedArch?.let { selectedArch = it }
                 }
             }
+        }
+    }
+
+    val diskPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            importedDiskUri = uri
+            var displayName = uri.lastPathSegment ?: "disk.qcow2"
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        displayName = c.getString(0) ?: displayName
+                    }
+                }
+            }
+            importedDiskName = displayName
         }
     }
 
@@ -338,6 +362,17 @@ fun NewVmWizardScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isoUri == null) "Pick OS ISO (SAF, >4 GB OK)" else "Change ISO")
+                }
+
+                OutlinedButton(
+                    onClick = { diskPicker.launch(arrayOf("*/*")) },
+                    enabled = !isDownloadingIso,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (importedDiskUri == null) "Or Import Pre-installed Disk (.qcow2 / .img / .vhd)"
+                        else "Disk: ${importedDiskName ?: "Selected"} (Tap to change)"
+                    )
                 }
 
                 OutlinedButton(
@@ -614,7 +649,7 @@ fun NewVmWizardScreen(
                     }
                     Button(
                         onClick = { step = 3 },
-                        enabled = isoUri != null && !isInspecting,
+                        enabled = (isoUri != null || importedDiskUri != null) && !isInspecting,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Next: Hardware")
@@ -776,12 +811,41 @@ fun NewVmWizardScreen(
                                 val id = VmRepository.newId()
                                 val dir = VmRepository.vmDir(context, id)
                                 val diskFile = File(dir, "disk.qcow2")
-                                val res = QemuImgRunner.createQcow2(context, diskFile, diskSizeGb)
-                                if (!res.success) {
-                                    createError = res.output
-                                    VmRepository.delete(context, id)
-                                    isCreating = false
-                                    return@launch
+                                val impUri = importedDiskUri
+                                if (impUri != null) {
+                                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        runCatching {
+                                            val nameLower = (importedDiskName ?: "").lowercase()
+                                            val isQcow2 = nameLower.endsWith(".qcow2")
+                                            val target = if (isQcow2) diskFile else File(dir, "import_src.tmp")
+                                            val inp = context.contentResolver.openInputStream(impUri)
+                                                ?: error("Cannot open selected disk file")
+                                            inp.use { stream ->
+                                                java.io.FileOutputStream(target).use { fos ->
+                                                    stream.copyTo(fos, 65536)
+                                                }
+                                            }
+                                            if (!isQcow2) {
+                                                val conv = QemuImgRunner.convertToQcow2(context, target, diskFile)
+                                                target.delete()
+                                                if (!conv.success) error(conv.output)
+                                            }
+                                        }
+                                    }
+                                    if (ok.isFailure) {
+                                        createError = ok.exceptionOrNull()?.message ?: "Disk import failed"
+                                        VmRepository.delete(context, id)
+                                        isCreating = false
+                                        return@launch
+                                    }
+                                } else {
+                                    val res = QemuImgRunner.createQcow2(context, diskFile, diskSizeGb)
+                                    if (!res.success) {
+                                        createError = res.output
+                                        VmRepository.delete(context, id)
+                                        isCreating = false
+                                        return@launch
+                                    }
                                 }
                                 val spec = VmSpec(
                                     id = id,
@@ -801,7 +865,7 @@ fun NewVmWizardScreen(
                                     isoUri = isoUri?.toString(),
                                     isoName = isoReport?.fileName,
                                     floppyUri = floppyUri?.toString(),
-                                    bootTarget = BootTarget.INSTALLER_ISO,
+                                    bootTarget = if (impUri != null) BootTarget.INSTALLED_DISK else BootTarget.INSTALLER_ISO,
                                     diskPath = diskFile.absolutePath,
                                     createdAtMs = System.currentTimeMillis(),
                                     resolution = selectedResolution
@@ -814,7 +878,7 @@ fun NewVmWizardScreen(
                         enabled = !isCreating,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Create VM & Disk")
+                        Text(if (importedDiskUri != null) "Import & Create VM" else "Create VM & Disk")
                     }
                 }
             }

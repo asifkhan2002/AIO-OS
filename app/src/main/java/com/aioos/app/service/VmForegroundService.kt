@@ -325,11 +325,15 @@ class VmForegroundService : Service() {
                     add("-smp"); add(cfg.cpuCores.toString())
                     add("-rtc"); add("base=localtime")
 
-                    // Acceleration: use KVM only if /dev/kvm is really accessible, otherwise multi-threaded TCG with 512MB JIT cache
+                    // Acceleration: use KVM only if /dev/kvm is really accessible, otherwise multi-threaded TCG with up to 1GB JIT cache
                     if (QemuBinaryInspector.isKvmAvailable()) {
                         add("-accel"); add("kvm")
                     } else {
-                        val tbSize = if (cfg.ramMb >= 2048) 512 else 256
+                        val tbSize = when {
+                            cfg.ramMb >= 3072 -> 1024
+                            cfg.ramMb >= 2048 -> 512
+                            else -> 256
+                        }
                         add("-accel"); add("tcg,thread=multi,tb-size=$tbSize")
                     }
 
@@ -347,7 +351,7 @@ class VmForegroundService : Service() {
                         }
                     } else {
                         val effectiveCpu = if (cfg.arch == QemuArch.X86_64 && cfg.cpuModel == "qemu64") {
-                            "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt"
+                            "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+aes"
                         } else {
                             cfg.cpuModel
                         }
@@ -404,19 +408,24 @@ class VmForegroundService : Service() {
                         add("-device"); add("ahci,id=ahci0")
                     }
 
-                    // Virtual disk (qcow2) with cache=writeback,aio=threads for fast Android storage I/O
+                    // Virtual disk (qcow2): use cache=unsafe during ISO installation for 2-3x faster setup writes
+                    val diskCache = if (cfg.bootTarget == BootTarget.INSTALLER_ISO && cfg.loadSnapshot.isNullOrBlank()) {
+                        "unsafe"
+                    } else {
+                        "writeback"
+                    }
                     val diskPath = cfg.diskPath
                     if (!diskPath.isNullOrEmpty() && File(diskPath).exists()) {
                         when {
                             cfg.diskInterface == DiskInterface.VIRTIO -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio,cache=writeback,aio=threads")
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=virtio,cache=$diskCache,aio=threads")
                             }
                             useAhci -> {
-                                add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none,cache=writeback,aio=threads")
+                                add("-drive"); add("id=disk0,file=$diskPath,format=qcow2,if=none,cache=$diskCache,aio=threads")
                                 add("-device"); add("ide-hd,drive=disk0,bus=ahci0.0")
                             }
                             else -> {
-                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk,cache=writeback,aio=threads")
+                                add("-drive"); add("file=$diskPath,format=qcow2,if=ide,index=0,media=disk,cache=$diskCache,aio=threads")
                             }
                         }
                     }
