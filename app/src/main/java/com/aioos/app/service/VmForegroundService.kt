@@ -329,11 +329,7 @@ class VmForegroundService : Service() {
                     if (QemuBinaryInspector.isKvmAvailable()) {
                         add("-accel"); add("kvm")
                     } else {
-                        val tbSize = when {
-                            cfg.ramMb >= 3072 -> 1024
-                            cfg.ramMb >= 2048 -> 512
-                            else -> 256
-                        }
+                        val tbSize = if (cfg.ramMb >= 4096) 512 else 256
                         add("-accel"); add("tcg,thread=multi,tb-size=$tbSize")
                     }
 
@@ -408,12 +404,8 @@ class VmForegroundService : Service() {
                         add("-device"); add("ahci,id=ahci0")
                     }
 
-                    // Virtual disk (qcow2): use cache=unsafe during ISO installation for 2-3x faster setup writes
-                    val diskCache = if (cfg.bootTarget == BootTarget.INSTALLER_ISO && cfg.loadSnapshot.isNullOrBlank()) {
-                        "unsafe"
-                    } else {
-                        "writeback"
-                    }
+                    // Virtual disk (qcow2): writeback gives fast buffered writes while honoring guest flush on reboot
+                    val diskCache = "writeback"
                     val diskPath = cfg.diskPath
                     if (!diskPath.isNullOrEmpty() && File(diskPath).exists()) {
                         when {
@@ -488,7 +480,6 @@ class VmForegroundService : Service() {
 
                     add("-monitor"); add("unix:${monitorFile.absolutePath},server,nowait")
                     add("-display"); add("vnc=unix:${socketFile.absolutePath}")
-                    add("-no-reboot")
                 }
 
                 VmSessionBus.setLastError(null)
