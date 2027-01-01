@@ -172,13 +172,19 @@ fun NewVmWizardScreen(
         }
     }
 
+    var step2SourceTab by remember { mutableIntStateOf(0) } // 0 = Local ISO/Disk, 1 = Download Official OS
+    var customIsoUrl by remember { mutableStateOf("") }
+    var isDownloadingIso by remember { mutableStateOf(false) }
+    var dlProgress by remember { mutableFloatStateOf(0f) }
+    var dlText by remember { mutableStateOf<String?>(null) }
+    var dlJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -199,6 +205,7 @@ fun NewVmWizardScreen(
             }
             OutlinedButton(
                 onClick = onCancel,
+                enabled = !isCreating && !isDownloadingIso,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text("Cancel", maxLines = 1, softWrap = false)
@@ -209,82 +216,22 @@ fun NewVmWizardScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         when (step) {
             1 -> {
                 var selectedFamily by remember { mutableStateOf<OsFamily?>(null) }
-                var showOsStore by remember { mutableStateOf(true) }
-                Text("1. OS Store & Profiles (Windows & Linux)", style = MaterialTheme.typography.titleMedium)
+                Text("1. Select Operating System", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Device: ${hwInfo.totalRamMb} MB RAM (${hwInfo.availableRamMb} MB free), " +
                         "${"%.1f".format(hwInfo.freeStorageGb)} GB free storage, ${hwInfo.cpuCores} cores",
                     style = MaterialTheme.typography.bodySmall
                 )
-
-                OutlinedButton(
-                    onClick = { showOsStore = !showOsStore },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (showOsStore) "Hide 1-Tap OS Store Templates" else "Show 1-Tap OS Store Templates", fontSize = 12.sp)
-                }
-
-                if (showOsStore) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        com.aioos.app.vm.LinuxIsoCatalog.entries.forEach { entry ->
-                            val recRam = when (entry.id) {
-                                "alpine" -> 1024
-                                "debian", "arch" -> 2048
-                                "linux_mint", "kali" -> 3072
-                                else -> 4096
-                            }
-                            val recCores = if (entry.id == "alpine") 2 else hwInfo.cpuCores.coerceIn(2, 4)
-                            val recRes = if (entry.id == "alpine") {
-                                com.aioos.app.vm.DisplayResolution.RES_1024x768
-                            } else {
-                                com.aioos.app.vm.DisplayResolution.RES_1280x720
-                            }
-                            Card(
-                                onClick = {
-                                    applyProfile(WindowsProfiles.byId(entry.profileId))
-                                    ramMb = recRam.coerceAtMost(8192)
-                                    cpuCores = recCores
-                                    selectedResolution = recRes
-                                    step = 2
-                                },
-                                modifier = Modifier.width(196.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = entry.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "${recRam / 1024}GB RAM • ${recCores} CPU • ${recRes.width}x${recRes.height}",
-                                        fontSize = 10.sp,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "Tap to Auto-Setup (${entry.approxSizeLabel})",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -352,13 +299,6 @@ fun NewVmWizardScreen(
                             }
                         }
                     }
-                }
-
-                Button(
-                    onClick = { step = 2 },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Next: Pick & Check ISO")
                 }
             }
 
