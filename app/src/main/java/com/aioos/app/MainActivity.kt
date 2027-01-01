@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,7 +50,9 @@ import com.aioos.app.service.VmSessionBus
 import com.aioos.app.ui.HomeScreen
 import com.aioos.app.ui.NewVmWizardScreen
 import com.aioos.app.ui.VmDisplayScreen
+import com.aioos.app.vm.AppThemeMode
 import com.aioos.app.vm.LocaleHelper
+import com.aioos.app.vm.ThemeHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -61,9 +66,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            var themeMode by remember { mutableStateOf(ThemeHelper.getTheme(this)) }
+            val useDark = when (themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            MaterialTheme(
+                colorScheme = if (useDark) darkColorScheme() else lightColorScheme()
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AioOsRoot(onRecreateActivity = { recreate() })
+                    AioOsRoot(
+                        onRecreateActivity = { recreate() },
+                        onThemeChanged = { mode ->
+                            themeMode = mode
+                            ThemeHelper.setTheme(this, mode)
+                        }
+                    )
                 }
             }
         }
@@ -71,7 +90,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AioOsRoot(onRecreateActivity: () -> Unit) {
+fun AioOsRoot(
+    onRecreateActivity: () -> Unit,
+    onThemeChanged: (AppThemeMode) -> Unit
+) {
     val context = LocalContext.current
     val isRunning by VmSessionBus.isRunning.collectAsState()
     var route by remember { mutableStateOf(AppRoute.HOME) }
@@ -118,7 +140,8 @@ fun AioOsRoot(onRecreateActivity: () -> Unit) {
                     HomeScreen(
                         onNewVm = { route = AppRoute.NEW_VM },
                         onOpenDisplay = { route = AppRoute.DISPLAY },
-                        onLanguageChanged = onRecreateActivity
+                        onLanguageChanged = onRecreateActivity,
+                        onThemeChanged = onThemeChanged
                     )
                 }
             }
@@ -126,7 +149,8 @@ fun AioOsRoot(onRecreateActivity: () -> Unit) {
                 HomeScreen(
                     onNewVm = { route = AppRoute.NEW_VM },
                     onOpenDisplay = { route = AppRoute.DISPLAY },
-                    onLanguageChanged = onRecreateActivity
+                    onLanguageChanged = onRecreateActivity,
+                    onThemeChanged = onThemeChanged
                 )
             }
         }

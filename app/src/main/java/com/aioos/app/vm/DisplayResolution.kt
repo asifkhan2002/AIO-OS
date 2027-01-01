@@ -14,6 +14,7 @@ enum class DisplayResolution(
 }
 
 enum class DisplayScaleMode(val label: String) {
-    FIT("Fit (Aspect)"),
-    FILL("Fill Screen")
+    FIT("Fit"),
+    FILL("Fill"),
+    STRETCH("Stretch")
 }

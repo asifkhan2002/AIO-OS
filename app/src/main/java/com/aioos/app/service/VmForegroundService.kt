@@ -341,6 +341,8 @@ class VmForegroundService : Service() {
                         add("-cpu"); add(effectiveCpu)
                         if (cfg.vgaDevice == "std" && cfg.resolution != com.aioos.app.vm.DisplayResolution.AUTO) {
                             add("-device"); add("VGA,xres=${cfg.resolution.width},yres=${cfg.resolution.height}")
+                        } else if (cfg.vgaDevice == "virtio" && cfg.resolution != com.aioos.app.vm.DisplayResolution.AUTO) {
+                            add("-device"); add("virtio-vga,xres=${cfg.resolution.width},yres=${cfg.resolution.height}")
                         } else {
                             add("-vga"); add(cfg.vgaDevice)
                         }

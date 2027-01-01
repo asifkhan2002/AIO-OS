@@ -102,6 +102,7 @@ fun VmDisplayScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNavBar by remember { mutableStateOf(true) }
     var lastNavInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastDockInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var isLandscape by remember {
         mutableStateOf(
             context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -112,6 +113,13 @@ fun VmDisplayScreen(
         if (showNavBar && !showMoreMenu) {
             delay(4500)
             showNavBar = false
+        }
+    }
+
+    LaunchedEffect(showToolbar, lastDockInteraction) {
+        if (showToolbar) {
+            delay(4500)
+            showToolbar = false
         }
     }
 
@@ -139,10 +147,17 @@ fun VmDisplayScreen(
         val ch = canvasSize.height.coerceAtLeast(1).toFloat()
         val fw = fbSize.first.coerceAtLeast(1).toFloat()
         val fh = fbSize.second.coerceAtLeast(1).toFloat()
-        val baseScale = if (scaleMode == DisplayScaleMode.FILL) maxOf(cw / fw, ch / fh) else minOf(cw / fw, ch / fh)
-        val scale = baseScale * zoomScale
-        val drawW = fw * scale
-        val drawH = fh * scale
+        val drawW: Float
+        val drawH: Float
+        if (scaleMode == DisplayScaleMode.STRETCH) {
+            drawW = cw * zoomScale
+            drawH = ch * zoomScale
+        } else {
+            val baseScale = if (scaleMode == DisplayScaleMode.FILL) maxOf(cw / fw, ch / fh) else minOf(cw / fw, ch / fh)
+            val scale = baseScale * zoomScale
+            drawW = fw * scale
+            drawH = fh * scale
+        }
         val offX = (cw - drawW) / 2f + panOffset.x
         val offY = (ch - drawH) / 2f + panOffset.y
         val vx = (((pos.x - offX) / drawW) * fw).roundToInt().coerceIn(0, fbSize.first - 1)
@@ -300,17 +315,17 @@ fun VmDisplayScreen(
 
                             TextButton(
                                 onClick = {
-                                    scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
-                                        DisplayScaleMode.FILL
-                                    } else {
-                                        DisplayScaleMode.FIT
+                                    scaleMode = when (scaleMode) {
+                                        DisplayScaleMode.FIT -> DisplayScaleMode.FILL
+                                        DisplayScaleMode.FILL -> DisplayScaleMode.STRETCH
+                                        DisplayScaleMode.STRETCH -> DisplayScaleMode.FIT
                                     }
                                 },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
+                                    scaleMode.label,
                                     color = Color(0xFFE0E0E0),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -319,7 +334,10 @@ fun VmDisplayScreen(
                             }
 
                             TextButton(
-                                onClick = { showToolbar = !showToolbar },
+                                onClick = {
+                                    showToolbar = !showToolbar
+                                    if (showToolbar) lastDockInteraction = System.currentTimeMillis()
+                                },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
@@ -441,17 +459,17 @@ fun VmDisplayScreen(
 
                             TextButton(
                                 onClick = {
-                                    scaleMode = if (scaleMode == DisplayScaleMode.FIT) {
-                                        DisplayScaleMode.FILL
-                                    } else {
-                                        DisplayScaleMode.FIT
+                                    scaleMode = when (scaleMode) {
+                                        DisplayScaleMode.FIT -> DisplayScaleMode.FILL
+                                        DisplayScaleMode.FILL -> DisplayScaleMode.STRETCH
+                                        DisplayScaleMode.STRETCH -> DisplayScaleMode.FIT
                                     }
                                 },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    if (scaleMode == DisplayScaleMode.FIT) "Fit" else "Fill",
+                                    scaleMode.label,
                                     color = Color(0xFFE0E0E0),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -460,7 +478,10 @@ fun VmDisplayScreen(
                             }
 
                             TextButton(
-                                onClick = { showToolbar = !showToolbar },
+                                onClick = {
+                                    showToolbar = !showToolbar
+                                    if (showToolbar) lastDockInteraction = System.currentTimeMillis()
+                                },
                                 modifier = Modifier.height(30.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
@@ -580,12 +601,15 @@ fun VmDisplayScreen(
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
-                            if (pressed.size == 1 && !showNavBar) {
+                            if (pressed.size == 1) {
                                 val ch = pressed.first()
                                 val dy = ch.position.y - ch.previousPosition.y
-                                if (ch.position.y < 120f && dy > 5f) {
+                                if (!showNavBar && ch.position.y < 120f && dy > 5f) {
                                     showNavBar = true
                                     lastNavInteraction = System.currentTimeMillis()
+                                } else if (!showToolbar && ch.position.y > canvasSize.height - 120f && dy < -5f) {
+                                    showToolbar = true
+                                    lastDockInteraction = System.currentTimeMillis()
                                 }
                             } else if (pressed.size >= 2) {
                                 val zoomChange = event.calculateZoom()
@@ -682,14 +706,21 @@ fun VmDisplayScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val fw = img.width.toFloat().coerceAtLeast(1f)
                     val fh = img.height.toFloat().coerceAtLeast(1f)
-                    val baseScale = if (scaleMode == DisplayScaleMode.FILL) {
-                        maxOf(size.width / fw, size.height / fh)
+                    val drawW: Int
+                    val drawH: Int
+                    if (scaleMode == DisplayScaleMode.STRETCH) {
+                        drawW = (size.width * zoomScale).roundToInt()
+                        drawH = (size.height * zoomScale).roundToInt()
                     } else {
-                        minOf(size.width / fw, size.height / fh)
+                        val baseScale = if (scaleMode == DisplayScaleMode.FILL) {
+                            maxOf(size.width / fw, size.height / fh)
+                        } else {
+                            minOf(size.width / fw, size.height / fh)
+                        }
+                        val scale = baseScale * zoomScale
+                        drawW = (fw * scale).roundToInt()
+                        drawH = (fh * scale).roundToInt()
                     }
-                    val scale = baseScale * zoomScale
-                    val drawW = (fw * scale).roundToInt()
-                    val drawH = (fh * scale).roundToInt()
                     val offX = ((size.width - drawW) / 2f + panOffset.x).roundToInt()
                     val offY = ((size.height - drawH) / 2f + panOffset.y).roundToInt()
 
@@ -736,6 +767,27 @@ fun VmDisplayScreen(
                 }
             }
 
+            if (!showToolbar) {
+                Surface(
+                    color = Color(0x8830343B),
+                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .clickable {
+                            showToolbar = true
+                            lastDockInteraction = System.currentTimeMillis()
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 18.dp, vertical = 5.dp)
+                            .width(36.dp)
+                            .height(3.dp)
+                            .background(Color(0xBBFFFFFF), RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+
             if (zoomScale > 1.05f) {
                 OutlinedButton(
                     onClick = {
@@ -753,8 +805,12 @@ fun VmDisplayScreen(
             }
         }
 
-        // Collapsible Input & Control Dock (uniform button style + Enter key)
-        if (showToolbar) {
+        // Collapsible Auto-Hide Input & Control Dock (uniform button style + Enter key)
+        AnimatedVisibility(
+            visible = showToolbar,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
             Surface(color = Color(0xFF1E1E1E)) {
                 Column(
                     modifier = Modifier

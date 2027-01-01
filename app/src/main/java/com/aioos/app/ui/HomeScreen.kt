@@ -76,7 +76,8 @@ import java.io.File
 fun HomeScreen(
     onNewVm: () -> Unit,
     onOpenDisplay: () -> Unit,
-    onLanguageChanged: () -> Unit
+    onLanguageChanged: () -> Unit,
+    onThemeChanged: (com.aioos.app.vm.AppThemeMode) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,6 +89,7 @@ fun HomeScreen(
     val kvmAvailable = remember { QemuBinaryInspector.isKvmAvailable() }
     val hwInfo = remember { DeviceSpecs.inspect(context) }
     var currentLang by remember { mutableStateOf(LocaleHelper.getLanguage(context)) }
+    var currentTheme by remember { mutableStateOf(com.aioos.app.vm.ThemeHelper.getTheme(context)) }
 
     val isRunning by VmSessionBus.isRunning.collectAsState()
     val activeConfig by VmSessionBus.activeConfig.collectAsState()
@@ -434,6 +436,28 @@ fun HomeScreen(
                                         }
                                     }
 
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Display:", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                                        com.aioos.app.vm.DisplayResolution.entries.forEach { res ->
+                                            FilterChip(
+                                                selected = vm.resolution == res,
+                                                enabled = !isRunning,
+                                                onClick = {
+                                                    val updated = vm.copy(resolution = res)
+                                                    VmRepository.save(context, updated)
+                                                    vms = VmRepository.listAll(context)
+                                                },
+                                                label = { Text(res.label, fontSize = 10.sp) }
+                                            )
+                                        }
+                                    }
+
                                     if (vm.hasFastSnapshot) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -606,6 +630,29 @@ fun HomeScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("App Theme", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.aioos.app.vm.AppThemeMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = currentTheme == mode,
+                                        onClick = {
+                                            if (currentTheme != mode) {
+                                                currentTheme = mode
+                                                onThemeChanged(mode)
+                                            }
+                                        },
+                                        label = { Text(mode.label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(12.dp),
