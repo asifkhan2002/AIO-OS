@@ -27,7 +27,7 @@ object QemuCommandBuilder {
         add("-L"); add(opts.biosDirPath)
         add("-m"); add(cfg.ramMb.toString())
 
-        if (isTurboInstall && opts.freeRamMb > cfg.ramMb + 768) {
+        if (isTurboInstall && cfg.ramMb <= 4096 && opts.freeRamMb > cfg.ramMb + 1024) {
             add("-mem-prealloc")
         }
 

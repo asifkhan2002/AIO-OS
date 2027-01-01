@@ -310,6 +310,22 @@ class VmForegroundService : Service() {
         }
     }
 
+    private fun killOrphanQemuProcesses() {
+        runCatching {
+            val procDir = File("/proc")
+            val entries = procDir.listFiles() ?: return
+            for (entry in entries) {
+                val pid = entry.name.toIntOrNull() ?: continue
+                if (pid <= 1) continue
+                val cmdlineFile = File(entry, "cmdline")
+                val cmd = runCatching { cmdlineFile.readText() }.getOrNull() ?: continue
+                if (cmd.contains(packageName) && (cmd.contains("libqemu-system") || cmd.contains("libswtpm"))) {
+                    NativeFdHelper.killPid(pid)
+                }
+            }
+        }
+    }
+
     private fun startQemu(cfg: VmLaunchConfig) {
         if (runnerJob?.isActive == true) {
             VmSessionBus.appendLog("VM is already running.")
@@ -323,6 +339,8 @@ class VmForegroundService : Service() {
 
         runnerJob = serviceScope.launch {
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+            killOrphanQemuProcesses()
+            kotlinx.coroutines.delay(200)
             var audioJob: Job? = null
             var telemetryJob: Job? = null
             var stdoutPfd: ParcelFileDescriptor? = null

@@ -246,7 +246,7 @@ fun HomeScreen(
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("+ ${stringResource(R.string.new_vm)}", maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.new_vm), maxLines = 1, softWrap = false)
             }
         }
 
@@ -340,10 +340,10 @@ fun HomeScreen(
         }
 
         TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${stringResource(R.string.tab_vms)} (${vms.size})", fontSize = 12.sp) })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.tab_logs), fontSize = 12.sp) })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.tab_settings), fontSize = 12.sp) })
-            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.tab_about), fontSize = 12.sp) })
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${stringResource(R.string.tab_vms)} (${vms.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.tab_logs), fontSize = 12.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.tab_settings), fontSize = 12.sp, maxLines = 1, softWrap = false) })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("About", fontSize = 12.sp, maxLines = 1, softWrap = false) })
         }
 
         when (selectedTab) {
@@ -467,25 +467,34 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        BootTarget.entries.forEach { target ->
-                                            FilterChip(
-                                                selected = vm.bootTarget == target,
-                                                onClick = {
-                                                    val updated = vm.copy(bootTarget = target)
-                                                    VmRepository.save(context, updated)
-                                                    vms = VmRepository.listAll(context)
-                                                },
-                                                label = { Text(target.label, fontSize = 10.sp) }
-                                            )
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            BootTarget.entries.forEach { target ->
+                                                FilterChip(
+                                                    selected = vm.bootTarget == target,
+                                                    onClick = {
+                                                        val updated = vm.copy(bootTarget = target)
+                                                        VmRepository.save(context, updated)
+                                                        vms = VmRepository.listAll(context)
+                                                    },
+                                                    label = { Text(target.label, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                                                )
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.weight(1f))
                                         TextButton(
                                             onClick = { showHardwareConfig = !showHardwareConfig },
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
                                             Text(
-                                                if (showHardwareConfig) "Hide Config ▲" else "Configure ▼",
-                                                fontSize = 11.sp
+                                                if (showHardwareConfig) "Hide ▲" else "Config ▼",
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }

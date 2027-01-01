@@ -77,6 +77,7 @@ import com.aioos.app.service.VmSessionBus
 import com.aioos.app.vm.DisplayScaleMode
 import com.aioos.app.vm.VncKeySyms
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -660,8 +661,11 @@ fun VmDisplayScreen(
                             com.aioos.app.vm.VmRepository.save(context, updated)
                             VmSessionBus.setConfig(com.aioos.app.vm.VmLaunchConfig.fromSpec(updated))
                             VmSessionBus.setSnapshotStatus("Switched to Safe Mode (writeback + Audio/Net). Rebooting...")
-                            VmForegroundService.stop(context)
-                            VmForegroundService.start(context, com.aioos.app.vm.VmLaunchConfig.fromSpec(updated))
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                VmForegroundService.stop(context)
+                                delay(400)
+                                VmForegroundService.start(context, com.aioos.app.vm.VmLaunchConfig.fromSpec(updated))
+                            }
                         }
                     },
                     modifier = Modifier.height(28.dp),

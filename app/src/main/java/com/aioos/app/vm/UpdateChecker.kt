@@ -38,6 +38,9 @@ object UpdateChecker {
             }
             val code = conn.responseCode
             if (code == 404) return@runCatching null // No releases published yet
+            if (code == 403 || code == 429) {
+                return@runCatching checkViaWebRedirect()
+            }
             if (code !in 200..299) error("GitHub API returned HTTP $code")
 
             val json = JSONObject(conn.inputStream.bufferedReader().readText())
@@ -51,7 +54,7 @@ object UpdateChecker {
 
             val assets = json.optJSONArray("assets") ?: return@runCatching null
             var apkUrl: String? = null
-            var apkName = "AIO-OS-$tag.apk"
+            var apkName = "AIO-OS-v$tag.apk"
             var apkSize = 0L
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
@@ -74,6 +77,30 @@ object UpdateChecker {
                 apkSizeBytes = apkSize
             )
         }
+    }
+
+    private fun checkViaWebRedirect(): AppUpdateInfo? {
+        val conn = (URL("https://github.com/asifkhan2002/AIO-OS/releases/latest").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "AIO-OS-Android/${BuildConfig.VERSION_NAME}")
+        }
+        val location = conn.getHeaderField("Location") ?: return null
+        val tagWithV = location.substringAfterLast("/tag/").substringBefore("?").trim()
+        val tag = tagWithV.removePrefix("v").trim()
+        if (tag.isEmpty()) return null
+        val current = BuildConfig.VERSION_NAME.removePrefix("v").trim()
+        if (!isNewerVersion(tag, current)) return null
+        val apkName = "AIO-OS-v$tag.apk"
+        return AppUpdateInfo(
+            latestVersion = tag,
+            currentVersion = current,
+            releaseNotes = "Latest release v$tag (fetched via GitHub Releases).",
+            apkDownloadUrl = "https://github.com/asifkhan2002/AIO-OS/releases/download/v$tag/$apkName",
+            apkName = apkName,
+            apkSizeBytes = 0L
+        )
     }
 
     suspend fun downloadAndInstall(
