@@ -115,6 +115,7 @@ fun VmDisplayScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNavBar by remember { mutableStateOf(true) }
     var showTelemetry by remember { mutableStateOf(true) }
+    var showQwerty by remember { mutableStateOf(false) }
     var lastNavInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var lastDockInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var isLandscape by remember {
@@ -127,13 +128,6 @@ fun VmDisplayScreen(
         if (showNavBar && !showMoreMenu) {
             delay(4500)
             showNavBar = false
-        }
-    }
-
-    LaunchedEffect(showToolbar, lastDockInteraction) {
-        if (showToolbar) {
-            delay(4500)
-            showToolbar = false
         }
     }
 
@@ -901,7 +895,7 @@ fun VmDisplayScreen(
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Row 1: Mouse controls + Soft Keyboard
+                    // Row 1: Mouse controls + Soft Keyboard + QWERTY + Manual Dock Hide
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -909,6 +903,18 @@ fun VmDisplayScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        DockKeyButton(
+                            label = "Dock ▼",
+                            onClick = {
+                                showToolbar = false
+                                showQwerty = false
+                            }
+                        )
+                        DockKeyButton(
+                            label = "QWERTY",
+                            selected = showQwerty,
+                            onClick = { showQwerty = !showQwerty }
+                        )
                         DockKeyButton(
                             label = "L-Click",
                             onClick = {
@@ -930,8 +936,7 @@ fun VmDisplayScreen(
                             onClick = {
                                 val x = cursorX.roundToInt()
                                 val y = cursorY.roundToInt()
-                                VmSessionBus.sendPointerEvent(x, y, 8)
-                                VmSessionBus.sendPointerEvent(x, y, 0)
+                                VmSessionBus.sendPointerClick(x, y, 8)
                             }
                         )
                         DockKeyButton(
@@ -939,14 +944,12 @@ fun VmDisplayScreen(
                             onClick = {
                                 val x = cursorX.roundToInt()
                                 val y = cursorY.roundToInt()
-                                VmSessionBus.sendPointerEvent(x, y, 16)
-                                VmSessionBus.sendPointerEvent(x, y, 0)
+                                VmSessionBus.sendPointerClick(x, y, 16)
                             }
                         )
                         DockKeyButton(
-                            label = "Keyboard",
+                            label = "IME",
                             onClick = {
-                                lastDockInteraction = System.currentTimeMillis()
                                 focusRequester.requestFocus()
                                 keyboardController?.show()
                             }
@@ -954,7 +957,6 @@ fun VmDisplayScreen(
                         DockKeyButton(
                             label = "Paste",
                             onClick = {
-                                lastDockInteraction = System.currentTimeMillis()
                                 val text = clipboard.getText()?.text
                                 if (!text.isNullOrEmpty()) {
                                     VmSessionBus.sendClipboardText(text)
@@ -964,7 +966,7 @@ fun VmDisplayScreen(
                         )
                     }
 
-                    // Row 2: Modifiers + Enter + System keys + F1-F12
+                    // Row 2: Modifiers + Enter + Arrows + System keys + F1-F12
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1005,6 +1007,10 @@ fun VmDisplayScreen(
                             }
                         )
                         DockKeyButton(label = "Enter", onClick = { sendKeyWithModifiers(VncKeySyms.RETURN) })
+                        DockKeyButton(label = "←", onClick = { sendKeyWithModifiers(VncKeySyms.LEFT) })
+                        DockKeyButton(label = "↑", onClick = { sendKeyWithModifiers(VncKeySyms.UP) })
+                        DockKeyButton(label = "↓", onClick = { sendKeyWithModifiers(VncKeySyms.DOWN) })
+                        DockKeyButton(label = "→", onClick = { sendKeyWithModifiers(VncKeySyms.RIGHT) })
                         DockKeyButton(label = "Esc", onClick = { sendKeyWithModifiers(VncKeySyms.ESCAPE) })
                         DockKeyButton(label = "Tab", onClick = { sendKeyWithModifiers(VncKeySyms.TAB) })
                         DockKeyButton(label = "Del", onClick = { sendKeyWithModifiers(VncKeySyms.DELETE) })
@@ -1029,8 +1035,134 @@ fun VmDisplayScreen(
                             DockKeyButton(label = label, onClick = { sendKeyWithModifiers(ks) })
                         }
                     }
+
+                    // Full On-Screen QWERTY Keyboard (works in BIOS, GRUB, Linux, and Windows)
+                    if (showQwerty) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val numRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                numRow.forEach { k ->
+                                    QwertyKey(label = k, modifier = Modifier.weight(1f)) {
+                                        val ch = k[0]
+                                        VncKeySyms.fromChar(ch)?.let { sendKeyWithModifiers(it) }
+                                    }
+                                }
+                                QwertyKey(label = "⌫", modifier = Modifier.weight(1.3f)) {
+                                    sendKeyWithModifiers(VncKeySyms.BACKSPACE)
+                                }
+                            }
+
+                            val row1 = listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                row1.forEach { k ->
+                                    val disp = if (shiftHeld) k else k.lowercase()
+                                    QwertyKey(label = disp, modifier = Modifier.weight(1f)) {
+                                        VncKeySyms.fromChar(disp[0])?.let { sendKeyWithModifiers(it) }
+                                    }
+                                }
+                            }
+
+                            val row2 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "'")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                row2.forEach { k ->
+                                    val disp = if (shiftHeld && k[0].isLetter()) k else if (k[0].isLetter()) k.lowercase() else k
+                                    QwertyKey(label = disp, modifier = Modifier.weight(1f)) {
+                                        VncKeySyms.fromChar(disp[0])?.let { sendKeyWithModifiers(it) }
+                                    }
+                                }
+                                QwertyKey(label = "↵", modifier = Modifier.weight(1.4f)) {
+                                    sendKeyWithModifiers(VncKeySyms.RETURN)
+                                }
+                            }
+
+                            val row3 = listOf("Z", "X", "C", "V", "B", "N", "M", ",", ".", "/")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                QwertyKey(
+                                    label = if (shiftHeld) "⇧✓" else "⇧",
+                                    selected = shiftHeld,
+                                    modifier = Modifier.weight(1.3f)
+                                ) {
+                                    shiftHeld = !shiftHeld
+                                    VmSessionBus.sendKeyEvent(VncKeySyms.SHIFT_L, shiftHeld)
+                                }
+                                row3.forEach { k ->
+                                    val disp = if (shiftHeld && k[0].isLetter()) k else if (k[0].isLetter()) k.lowercase() else k
+                                    QwertyKey(label = disp, modifier = Modifier.weight(1f)) {
+                                        VncKeySyms.fromChar(disp[0])?.let { sendKeyWithModifiers(it) }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                QwertyKey(label = "Esc", modifier = Modifier.weight(1.1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.ESCAPE)
+                                }
+                                QwertyKey(label = "Tab", modifier = Modifier.weight(1.1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.TAB)
+                                }
+                                QwertyKey(label = "Space", modifier = Modifier.weight(3.2f)) {
+                                    VncKeySyms.fromChar(' ')?.let { sendKeyWithModifiers(it) }
+                                }
+                                QwertyKey(label = "←", modifier = Modifier.weight(1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.LEFT)
+                                }
+                                QwertyKey(label = "↑", modifier = Modifier.weight(1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.UP)
+                                }
+                                QwertyKey(label = "↓", modifier = Modifier.weight(1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.DOWN)
+                                }
+                                QwertyKey(label = "→", modifier = Modifier.weight(1f)) {
+                                    sendKeyWithModifiers(VncKeySyms.RIGHT)
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QwertyKey(
+    label: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        color = if (selected) Color(0xFF0C4A6E) else Color(0xFF2B2F38),
+        modifier = modifier.height(34.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = if (selected) Color(0xFF38BDF8) else Color(0xFFF1F5F9),
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

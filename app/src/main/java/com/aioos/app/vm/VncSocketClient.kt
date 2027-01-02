@@ -360,8 +360,26 @@ class VncSocketClient {
     }
 
     fun sendKeyTap(scope: CoroutineScope, keysym: Int) {
-        sendKeyEvent(scope, keysym, true)
-        sendKeyEvent(scope, keysym, false)
+        val out = outputStream ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val downPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                    put(4.toByte()); put(1.toByte()); putShort(0); putInt(keysym)
+                }.array()
+                val upPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                    put(4.toByte()); put(0.toByte()); putShort(0); putInt(keysym)
+                }.array()
+                synchronized(writeLock) {
+                    out.write(downPkt)
+                    out.flush()
+                }
+                delay(25)
+                synchronized(writeLock) {
+                    out.write(upPkt)
+                    out.flush()
+                }
+            }
+        }
     }
 
     fun sendKeyCombo(scope: CoroutineScope, vararg keysyms: Int) {
