@@ -39,9 +39,30 @@ object VncKeySyms {
     const val SHIFT_R = 0xFFE2
     const val CTRL_L = 0xFFE3
     const val CTRL_R = 0xFFE4
+    const val CAPS_LOCK = 0xFFE5
     const val ALT_L = 0xFFE9
     const val ALT_R = 0xFFEA
     const val SUPER_L = 0xFFEB // Windows key
+    const val PRINT_SCREEN = 0xFF61
+    const val MENU = 0xFF67
+    const val NUM_LOCK = 0xFF7F
+
+    const val KP_ENTER = 0xFF8D
+    const val KP_MULTIPLY = 0xFFAA
+    const val KP_ADD = 0xFFAB
+    const val KP_SUBTRACT = 0xFFAD
+    const val KP_DECIMAL = 0xFFAE
+    const val KP_DIVIDE = 0xFFAF
+    const val KP_0 = 0xFFB0
+    const val KP_1 = 0xFFB1
+    const val KP_2 = 0xFFB2
+    const val KP_3 = 0xFFB3
+    const val KP_4 = 0xFFB4
+    const val KP_5 = 0xFFB5
+    const val KP_6 = 0xFFB6
+    const val KP_7 = 0xFFB7
+    const val KP_8 = 0xFFB8
+    const val KP_9 = 0xFFB9
 
     fun fromChar(ch: Char): Int? {
         val code = ch.code

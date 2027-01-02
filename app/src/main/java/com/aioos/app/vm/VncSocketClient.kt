@@ -384,22 +384,29 @@ class VncSocketClient {
 
     fun sendKeyCombo(scope: CoroutineScope, vararg keysyms: Int) {
         val out = outputStream ?: return
+        if (keysyms.isEmpty()) return
         scope.launch(Dispatchers.IO) {
             runCatching {
-                synchronized(writeLock) {
-                    for (ks in keysyms) {
-                        val downPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
-                            put(4.toByte()); put(1.toByte()); putShort(0); putInt(ks)
-                        }.array()
+                for (ks in keysyms) {
+                    val downPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                        put(4.toByte()); put(1.toByte()); putShort(0); putInt(ks)
+                    }.array()
+                    synchronized(writeLock) {
                         out.write(downPkt)
+                        out.flush()
                     }
-                    for (ks in keysyms.reversed()) {
-                        val upPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
-                            put(4.toByte()); put(0.toByte()); putShort(0); putInt(ks)
-                        }.array()
+                    delay(12)
+                }
+                delay(20)
+                for (ks in keysyms.reversed()) {
+                    val upPkt = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).apply {
+                        put(4.toByte()); put(0.toByte()); putShort(0); putInt(ks)
+                    }.array()
+                    synchronized(writeLock) {
                         out.write(upPkt)
+                        out.flush()
                     }
-                    out.flush()
+                    delay(12)
                 }
             }
         }
